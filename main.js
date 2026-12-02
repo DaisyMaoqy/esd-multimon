@@ -198,7 +198,7 @@ function handleData(d) {
   const prev = devices.get(d.deviceId);
   const snap = Object.assign({}, d, {
     grade: g.level, gradeName: g.levelName, color: g.color, levels: lv,
-    justEscalated: !prev || g.level > prev.grade, prevLevel: prev ? prev.grade : 0,
+    gradeChanged: !prev || g.level !== prev.grade, prevLevel: prev ? prev.grade : 0,
     ts: Date.now()
   });
   devices.set(d.deviceId, snap);
@@ -242,7 +242,7 @@ function flushRender() {
   sendToRenderer('multi-data', { devices: snapshot, links: linkList, ts: Date.now() });
   pushFloat(snapshot, linkList);
   // 升级标志只用于触发一次蜂鸣，推送后立即复位，避免同一帧被反复播报
-  for (const [, st] of devices) if (st.justEscalated) st.justEscalated = false;
+  for (const [, st] of devices) if (st.gradeChanged) st.gradeChanged = false;
 }
 
 // ---------- 采集启停 ----------
