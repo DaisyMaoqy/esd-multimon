@@ -356,6 +356,7 @@ function createWindow() {
                       contextIsolation: true, nodeIntegration: false, sandbox: false }
   });
   win.setContentSize(dipW, dipH);
+  win.removeMenu();   // 隐藏 Windows 默认菜单栏（File/Edit/View…），界面不需要
   win.webContents.setZoomFactor(zoom);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   win.webContents.on('did-finish-load', () => {
