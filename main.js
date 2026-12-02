@@ -1,0 +1,501 @@
+/**
+ * Electron 主进程 —— 多路静电传感器（经串口服务器 Modbus-RTU over TCP）
+ *
+ * 与单机直连版（esd-desktop）的差异：
+ *   - 不再用 serialport 子进程；TCP 用 Node 内置 net，直接在本进程并发管理多条链路。
+ *   - 一条串口服务器 = 一条链路，链路内多从站串行轮询，链路之间完全并行。
+ *   - 每个通道支持独立报警阈值覆盖，未覆盖则用全局阈值；主进程统一判级并写 CSV。
+ *   - 界面：总览表 + 单路详情 + 悬浮球多路总览。
+ */
+'use strict';
+
+const { app, BrowserWindow, ipcMain, screen, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { ModbusTcpLink, MockLink } = require('./src/modbus-link');
+const { gradeByVoltage, normalizeLevels, THRESHOLDS, LEVEL_NAMES, LEVEL_COLORS } = require('./src/esd-rules');
+
+let win = null;
+let floatWin = null;
+let quitting = false;
+
+const links = new Map();          // linkId -> link 实例
+const devices = new Map();        // deviceId -> 最新状态快照
+let config = null;                // 当前完整配置（含 links / levels / beep）
+let csvPath = null;
+let csvRowCount = 0;
+let linkStatusMap = new Map();    // linkId -> {connected,msg,host,port}
+let renderTimer = null;           // 渲染聚合推送节流
+let dirty = false;
+
+// ---------- 数据根目录 ----------
+function dataRoot() {
+  return app.isPackaged ? app.getPath('userData') : app.getAppPath();
+}
+function configPath() {
+  return path.join(dataRoot(), 'ESD-CONFIG', 'multi-config.json');
+}
+function csvBaseDir() {
+  return path.join(dataRoot(), 'ESD-CSV');
+}
+function pad(n, len) { return String(n).padStart(len || 2, '0'); }
+
+// ---------- 配置：默认示例 + 读写 ----------
+const DEFAULT_CONFIG = {
+  globalLevels: { ...THRESHOLDS },
+  beep: true,
+  links: [
+    {
+      linkId: 'L1', host: '192.168.1.174', port: 4001,
+      interval: 1000, timeout: 1000, retries: 1, mock: true,
+      slaves: [
+        { slave: 1, deviceId: 'ESD-01', label: '工位A-入口' },
+        { slave: 2, deviceId: 'ESD-02', label: '工位A-装配' },
+        { slave: 3, deviceId: 'ESD-03', label: '工位B-贴片' }
+      ]
+    },
+    {
+      linkId: 'L2', host: '192.168.1.175', port: 4001,
+      interval: 1000, timeout: 1000, retries: 1, mock: true,
+      slaves: [
+        { slave: 1, deviceId: 'ESD-04', label: '工位B-检测' },
+        { slave: 2, deviceId: 'ESD-05', label: '包装线-1' },
+        { slave: 3, deviceId: 'ESD-06', label: '包装线-2' }
+      ]
+    }
+  ]
+};
+
+function allSlaves(cfg) {
+  const out = [];
+  for (const l of (cfg.links || [])) {
+    for (const s of (l.slaves || [])) {
+      out.push({
+        deviceId: s.deviceId || `${l.linkId}-${s.slave}`,
+        label: s.label || s.deviceId || `从站${s.slave}`,
+        linkId: l.linkId, host: l.host, port: l.port, slave: s.slave,
+        levels: s.levels || null
+      });
+    }
+  }
+  return out;
+}
+
+function normalizeConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const cfg = {
+    globalLevels: normalizeLevels(src.globalLevels, THRESHOLDS),
+    beep: typeof src.beep === 'boolean' ? src.beep : true,
+    links: []
+  };
+  const linksIn = Array.isArray(src.links) && src.links.length ? src.links : DEFAULT_CONFIG.links;
+  const seen = new Set();
+  linksIn.forEach((l, li) => {
+    const linkId = String(l.linkId || ('L' + (li + 1)));
+    const slaves = Array.isArray(l.slaves) ? l.slaves : [];
+    const cleanSlaves = [];
+    slaves.forEach((s, si) => {
+      let slaveId = parseInt(s.slave, 10);
+      if (!Number.isFinite(slaveId) || slaveId < 1 || slaveId > 247) slaveId = si + 1;
+      let deviceId = String(s.deviceId || `${linkId}-${slaveId}`);
+      if (devices.has(deviceId) || cleanSlaves.some(x => x.deviceId === deviceId) || seen.has(deviceId)) {
+        deviceId = deviceId + '_' + Date.now().toString(36) + si;   // 去重，保证唯一键
+      }
+      seen.add(deviceId);
+      const item = {
+        slave: slaveId,
+        deviceId,
+        label: String(s.label || deviceId)
+      };
+      if (s.levels && typeof s.levels === 'object') item.levels = normalizeLevels(s.levels, cfg.globalLevels);
+      cleanSlaves.push(item);
+    });
+    cfg.links.push({
+      linkId,
+      host: String(l.host || '127.0.0.1'),
+      port: Math.min(65535, Math.max(1, parseInt(l.port, 10) || 4001)),
+      interval: Math.max(200, parseInt(l.interval, 10) || 1000),
+      timeout: Math.max(200, parseInt(l.timeout, 10) || 1000),
+      retries: Math.max(0, parseInt(l.retries, 10) || 1),
+      mock: !!l.mock,
+      slaves: cleanSlaves
+    });
+  });
+  return cfg;
+}
+
+function loadConfig() {
+  try {
+    if (fs.existsSync(configPath())) {
+      return normalizeConfig(JSON.parse(fs.readFileSync(configPath(), 'utf8')));
+    }
+  } catch (e) { /* 损坏则回落默认 */ }
+  return normalizeConfig(DEFAULT_CONFIG);
+}
+
+function saveConfig() {
+  try {
+    fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+    fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), 'utf8');
+    return true;
+  } catch (e) {
+    sendToRenderer('app-error', '保存配置失败：' + e.message);
+    return false;
+  }
+}
+
+// ---------- 判级（每路阈值覆盖优先，其次全局） ----------
+function levelsFor(deviceId) {
+  for (const l of config.links) {
+    for (const s of l.slaves) {
+      if (s.deviceId === deviceId && s.levels) return s.levels;
+    }
+  }
+  return config.globalLevels;
+}
+
+// ---------- CSV ----------
+function openCsv() {
+  try { fs.mkdirSync(csvBaseDir(), { recursive: true }); }
+  catch (e) { sendToRenderer('app-error', '创建CSV目录失败：' + e.message); return; }
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_` +
+                `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${pad(d.getMilliseconds(), 3)}`;
+  csvPath = path.join(csvBaseDir(), `ESD_Multi_${stamp}.csv`);
+  csvRowCount = 0;
+  const header = '\uFEFF时间,通道ID,通道名称,串口服务器,从站,报警等级,等级名称,静电压(V),原始值,温度(℃),湿度(%)\n';
+  try {
+    fs.writeFileSync(csvPath, header, 'utf8');
+    sendToRenderer('csv-info', { file: csvPath });
+  } catch (e) {
+    csvPath = null;
+    sendToRenderer('app-error', '创建CSV文件失败：' + e.message);
+  }
+}
+function closeCsv() {
+  const done = csvPath ? { file: csvPath, count: csvRowCount } : null;
+  csvPath = null; csvRowCount = 0;
+  return done;
+}
+function appendCsv(row) {
+  if (!csvPath || !row) return;
+  const volt = Number.isFinite(row.value) ? (row.value * 1000).toFixed(1) : '';
+  const line = [row.date, row.deviceId, csvEsc(row.label), `${row.host}:${row.port}`, row.slave,
+    row.level, LEVEL_NAMES[row.level], volt, row.raw, row.temperature, row.humidity].join(',') + '\n';
+  try { fs.appendFileSync(csvPath, line, 'utf8'); csvRowCount++; }
+  catch (e) { sendToRenderer('app-error', '写入CSV失败：' + e.message); closeCsv(); }
+}
+function csvEsc(v) {
+  const s = v == null ? '' : String(v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+// ---------- 链路事件绑定 ----------
+function handleData(d) {
+  const lv = levelsFor(d.deviceId);
+  const g = gradeByVoltage(d.value, lv);
+  const prev = devices.get(d.deviceId);
+  const snap = Object.assign({}, d, {
+    grade: g.level, gradeName: g.levelName, color: g.color, levels: lv,
+    justEscalated: !prev || g.level > prev.grade, prevLevel: prev ? prev.grade : 0,
+    ts: Date.now()
+  });
+  devices.set(d.deviceId, snap);
+  appendCsv({ ...snap, level: g.level });
+  dirty = true;
+}
+function handleOffline(d) {
+  const prev = devices.get(d.deviceId) || {};
+  devices.set(d.deviceId, Object.assign({}, prev, d, { online: false, grade: prev.grade || 0 }));
+  dirty = true;
+}
+function handleStatus(s) {
+  linkStatusMap.set(s.linkId, Object.assign({}, linkStatusMap.get(s.linkId) || {}, s));
+  dirty = true;
+}
+function handleError(e) {
+  sendToRenderer('app-error', `[链路 ${e.linkId}] ${e.msg}`);
+}
+function handleNotice(n) {
+  sendToRenderer('app-notice', { linkId: n.linkId, level: n.level, msg: `[${n.linkId}] ${n.msg}` });
+}
+
+function flushRender() {
+  if (!dirty) return;
+  dirty = false;
+  const snapshot = [];
+  for (const meta of allSlaves(config)) {
+    const st = devices.get(meta.deviceId);
+    snapshot.push(st || {
+      deviceId: meta.deviceId, label: meta.label, linkId: meta.linkId,
+      host: meta.host, port: meta.port, slave: meta.slave,
+      value: null, temperature: null, humidity: null, raw: null,
+      grade: 0, gradeName: '', color: '#3a4a5a', online: false, waiting: true
+    });
+  }
+  const linkList = config.links.map(l => {
+    const st = linkStatusMap.get(l.linkId) || {};
+    return { linkId: l.linkId, host: l.host, port: l.port, mock: l.mock,
+             connected: !!st.connected, msg: st.msg || '未启动' };
+  });
+  sendToRenderer('multi-data', { devices: snapshot, links: linkList, ts: Date.now() });
+  pushFloat(snapshot, linkList);
+  // 升级标志只用于触发一次蜂鸣，推送后立即复位，避免同一帧被反复播报
+  for (const [, st] of devices) if (st.justEscalated) st.justEscalated = false;
+}
+
+// ---------- 采集启停 ----------
+let collecting = false;
+let saveCsv = true;
+function startAll(cfg) {
+  stopAll();
+  config = cfg || config;
+  devices.clear();
+  linkStatusMap.clear();
+  collecting = true;
+  if (saveCsv) openCsv();
+  for (const l of config.links) {
+    const LinkCls = l.mock ? MockLink : ModbusTcpLink;
+    const link = new LinkCls({
+      linkId: l.linkId, host: l.host, port: l.port,
+      slaves: l.slaves.map(s => ({ slave: s.slave, deviceId: s.deviceId, label: s.label })),
+      interval: l.interval, timeout: l.timeout, retries: l.retries
+    });
+    link.on('data', handleData);
+    link.on('offline', handleOffline);
+    link.on('status', handleStatus);
+    link.on('error', handleError);
+    link.on('notice', handleNotice);
+    link.start();
+    links.set(l.linkId, link);
+  }
+  if (renderTimer) clearInterval(renderTimer);
+  renderTimer = setInterval(flushRender, 300);
+  flushRender();
+}
+function stopAll() {
+  collecting = false;
+  for (const [, link] of links) { try { link.stop(); } catch (e) {} }
+  links.clear();
+  if (renderTimer) { clearInterval(renderTimer); renderTimer = null; }
+}
+
+// ---------- 悬浮球 ----------
+const FLOAT_PHYS_W = 236, FLOAT_PHYS_H = 176;
+let floatDipW = FLOAT_PHYS_W, floatDipH = FLOAT_PHYS_H, floatZoom = 1, floatScale = 1;
+let floatCssH = FLOAT_PHYS_H;        // 渲染层实测内容高度（CSS px），随内容自适应
+function recomputeFloatMetrics() {
+  floatScale = screen.getPrimaryDisplay().scaleFactor || 1;
+  floatDipW = Math.round(FLOAT_PHYS_W / floatScale);
+  floatDipH = Math.max(1, Math.round(floatCssH / floatScale));
+  floatZoom = floatDipW / FLOAT_PHYS_W;
+}
+function createFloatWin() {
+  if (floatWin && !floatWin.isDestroyed()) { floatWin.show(); return; }
+  recomputeFloatMetrics();
+  const area = screen.getPrimaryDisplay().workArea;
+  const margin = Math.round(24 / floatScale);
+  floatWin = new BrowserWindow({
+    x: area.x + area.width - floatDipW - margin,
+    y: area.y + area.height - floatDipH - margin,
+    width: floatDipW, height: floatDipH,
+    frame: false, transparent: true, alwaysOnTop: true,
+    resizable: false, skipTaskbar: true, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'src', 'float-preload.js'),
+                      contextIsolation: true, nodeIntegration: false, sandbox: false }
+  });
+  floatWin.setAlwaysOnTop(true, 'screen-saver');
+  floatWin.loadFile(path.join(__dirname, 'src', 'float.html'));
+  floatWin.webContents.setZoomFactor(floatZoom);
+  floatWin.setContentSize(floatDipW, floatDipH);
+  floatWin.webContents.on('did-finish-load', () => {
+    if (floatWin && !floatWin.isDestroyed()) {
+      floatWin.webContents.setZoomFactor(floatZoom);
+      floatWin.webContents.send('float-config', { globalLevels: config.globalLevels, beep: config.beep, levels: LEVEL_COLORS, names: LEVEL_NAMES });
+    }
+  });
+  floatWin.setIgnoreMouseEvents(true, { forward: true });
+  floatWin.on('closed', () => { floatWin = null; });
+}
+function pushFloat(devicesArr, linksArr) {
+  if (!floatWin || floatWin.isDestroyed()) return;
+  const online = devicesArr.filter(d => d.online && !d.waiting);
+  let worst = 0, worstDev = null, alarm = 0;
+  for (const d of online) {
+    if (d.grade > worst) { worst = d.grade; worstDev = d; }
+    if (d.grade >= 1) alarm++;
+  }
+  floatWin.webContents.send('float-multi', {
+    total: devicesArr.length,
+    onlineCount: online.length,
+    offlineCount: devicesArr.length - online.length,
+    alarmCount: alarm,
+    worstLevel: worst,
+    worstLabel: worstDev ? worstDev.label : '',
+    worstValue: worstDev ? worstDev.value : null,
+    color: LEVEL_COLORS[worst],
+    links: linksArr.map(l => ({ linkId: l.linkId, connected: l.connected })),
+    ts: Date.now()
+  });
+}
+
+// ---------- 主窗口 ----------
+function createWindow() {
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  const dipW = Math.round(1440 / scale), dipH = Math.round(900 / scale);
+  const zoom = dipW / 1200;   // CSS 视口宽恒 1200，字号物理大小跨 DPI 一致
+  win = new BrowserWindow({
+    width: dipW, height: dipH, resizable: true, minWidth: 1000,
+    title: '多路静电传感器实时监测工具',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'),
+                      contextIsolation: true, nodeIntegration: false, sandbox: false }
+  });
+  win.setContentSize(dipW, dipH);
+  win.webContents.setZoomFactor(zoom);
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.webContents.on('did-finish-load', () => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.setZoomFactor(zoom);
+      sendInitial();
+    }
+  });
+  win.webContents.on('mouse-wheel', e => e.preventDefault());
+  win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  win.on('closed', () => { win = null; });
+}
+function sendInitial() {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('config', config);
+  win.webContents.send('collect-state', { collecting, saveCsv });
+}
+function showMainWindow() {
+  if (quitting) return;
+  if (!win || win.isDestroyed()) createWindow();
+  else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+}
+function sendToRenderer(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+function quitApp() {
+  if (quitting) return;
+  quitting = true;
+  stopAll(); closeCsv();
+  if (floatWin && !floatWin.isDestroyed()) floatWin.close();
+  if (win && !win.isDestroyed()) win.close();
+  app.quit();
+}
+
+// ---------- IPC ----------
+ipcMain.handle('get-config', () => config);
+ipcMain.on('set-config', (e, cfg) => {
+  const next = normalizeConfig(cfg);
+  const wasCollecting = collecting;
+  config = next;
+  saveConfig();
+  sendToRenderer('config', config);
+  if (wasCollecting) startAll(config);   // 采集中改配置 -> 平滑重启链路
+});
+ipcMain.on('collect-start', (e, opt) => {
+  saveCsv = !!(opt && opt.saveCsv);
+  startAll(config);
+  sendToRenderer('collect-state', { collecting: true, saveCsv });
+});
+ipcMain.on('collect-stop', () => {
+  stopAll();
+  const done = closeCsv();
+  if (done) sendToRenderer('csv-done', done);
+  sendToRenderer('collect-state', { collecting: false, saveCsv });
+  flushRender();
+});
+ipcMain.on('set-beep', (e, on) => {
+  config.beep = !!on;
+  saveConfig();
+  sendToRenderer('config', config);
+  if (floatWin && !floatWin.isDestroyed())
+    floatWin.webContents.send('float-config', { globalLevels: config.globalLevels, beep: config.beep, levels: LEVEL_COLORS, names: LEVEL_NAMES });
+});
+ipcMain.on('test-connect', (e, { host, port, timeout }) => {
+  const sock = require('net').createConnection({ host, port: parseInt(port, 10) });
+  let done = false;
+  const finish = ok => { if (!done) { done = true; sock.destroy(); e.sender.send('test-connect-result', { host, port, ok, msg: ok ? 'TCP 端口可达' : '连接失败/超时' }); } };
+  sock.setTimeout(Math.max(300, parseInt(timeout, 10) || 2000));
+  sock.once('connect', () => finish(true));
+  sock.once('timeout', () => finish(false));
+  sock.once('error', () => finish(false));
+});
+ipcMain.on('open-external', (e, urlOrPath) => {
+  if (/^https?:\/\//i.test(urlOrPath)) require('electron').shell.openExternal(urlOrPath);
+  else require('electron').shell.showItemInFolder(urlOrPath);
+});
+// 悬浮球
+ipcMain.on('toggle-float', () => { if (floatWin && !floatWin.isDestroyed()) floatWin.isVisible() ? floatWin.hide() : floatWin.show(); else createFloatWin(); });
+ipcMain.on('float-close', () => { if (floatWin && !floatWin.isDestroyed()) floatWin.hide(); if (win && !win.isDestroyed() && !win.isVisible()) showMainWindow(); });
+ipcMain.on('float-ignore', (e, ignore) => { if (floatWin && !floatWin.isDestroyed()) floatWin.setIgnoreMouseEvents(!!ignore, { forward: true }); });
+// 拖拽：位移全部按屏幕绝对光标的 DIP 坐标计算（不依赖窗口内 clientX，避免移动后坐标反向反馈）
+let floatDrag = null;
+ipcMain.on('float-drag-start', () => {
+  if (!floatWin || floatWin.isDestroyed()) return;
+  const [x, y] = floatWin.getPosition();
+  const p = screen.getCursorScreenPoint();
+  floatDrag = { x, y, cx: p.x, cy: p.y };
+});
+ipcMain.on('float-drag-tick', () => {
+  if (!floatWin || floatWin.isDestroyed() || !floatDrag) return;
+  const p = screen.getCursorScreenPoint();
+  const nx = Math.round(floatDrag.x + (p.x - floatDrag.cx));
+  const ny = Math.round(floatDrag.y + (p.y - floatDrag.cy));
+  const [x, y] = floatWin.getPosition();
+  if (nx !== x || ny !== y) floatWin.setPosition(nx, ny);
+});
+ipcMain.on('float-drag-end', () => { floatDrag = null; });
+// 高度自适应：内容变高/变矮时保持底边不动，避免窗口下沿跑出屏幕
+ipcMain.on('float-resize', (e, cssH) => {
+  if (!floatWin || floatWin.isDestroyed()) return;
+  const h = Math.max(80, Math.min(800, Math.round(Number(cssH) || 0)));
+  if (!h || h === floatCssH) return;
+  floatCssH = h;
+  const newDipH = Math.max(1, Math.round(floatCssH / floatScale));
+  const b = floatWin.getBounds();
+  floatDipH = newDipH;
+  floatWin.setBounds({ x: b.x, y: Math.round(b.y + b.height - newDipH), width: floatDipW, height: newDipH });
+});
+ipcMain.on('float-open-main', showMainWindow);
+ipcMain.on('float-context-menu', () => {
+  if (!floatWin || floatWin.isDestroyed()) return;
+  Menu.buildFromTemplate([
+    { label: '显示主界面', click: showMainWindow },
+    { type: 'separator' },
+    { label: '退出程序', click: quitApp }
+  ]).popup({ window: floatWin });
+});
+
+// ---------- 生命周期 ----------
+function onDisplayMetricsChanged() {
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  if (win && !win.isDestroyed()) {
+    win.setContentSize(Math.round(1440 / scale), Math.round(900 / scale));
+    win.webContents.setZoomFactor(Math.round(1440 / scale) / 1200);
+  }
+  recomputeFloatMetrics();
+  if (floatWin && !floatWin.isDestroyed()) {
+    const area = screen.getPrimaryDisplay().workArea;
+    floatWin.webContents.setZoomFactor(floatZoom);
+    const b = floatWin.getBounds();
+    floatWin.setBounds({
+      x: Math.round(Math.max(area.x, Math.min(b.x, area.x + area.width - floatDipW))),
+      y: Math.round(Math.max(area.y, Math.min(b.y, area.y + area.height - floatDipH))),
+      width: floatDipW, height: floatDipH
+    });
+  }
+}
+
+app.whenReady().then(() => {
+  config = loadConfig();
+  recomputeFloatMetrics();
+  screen.on('display-metrics-changed', onDisplayMetricsChanged);
+  createWindow();
+  createFloatWin();
+  app.on('activate', () => { showMainWindow(); if (!floatWin || floatWin.isDestroyed()) createFloatWin(); else floatWin.show(); });
+});
+app.on('window-all-closed', () => { if (quitting) return; stopAll(); closeCsv(); if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => { quitting = true; stopAll(); closeCsv(); });

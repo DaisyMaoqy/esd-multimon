@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:transparent;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .card{width:236px;background:rgba(12,24,38,.94);border:1px solid #23405c;border-radius:16px;
+        padding:12px 14px;color:#e8f1fb;box-shadow:0 10px 30px rgba(0,0,0,.5);cursor:move;user-select:none}
+  .hd{display:flex;align-items:center;gap:8px;font-size:12px;color:#8aa2bd;margin-bottom:8px}
+  .hd .sp{flex:1}
+  .hd .x{cursor:pointer;color:#6b7f95;font-size:15px}
+  .hd .x:hover{color:#ff6273}
+  .worst{display:flex;align-items:baseline;gap:8px;padding:8px 10px;border-radius:12px;background:#0d1c2c;border:1px solid #1c3450}
+  .worst .lv{font-size:13px;font-weight:700}
+  .worst .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+  .worst .nm{font-size:11px;color:#8aa2bd;margin-top:2px}
+  .row{display:flex;gap:8px;margin-top:8px}
+  .m{flex:1;background:#0d1c2c;border:1px solid #1c3450;border-radius:10px;padding:6px;text-align:center}
+  .m b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+  .m span{font-size:10px;color:#7f97b0}
+  .links{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
+  .lk{font-size:10px;padding:2px 7px;border-radius:20px;background:#16283a;color:#7f97b0;border:1px solid #22405c}
+  .lk.on{color:#c8f6ff;border-color:#0f7f9e;background:#0a3a4a}
+  .tip{font-size:10px;color:#5f7691;text-align:center;margin-top:7px}
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="hd"><span>多路静电监测</span><span class="sp"></span><span class="x" id="cl">✕</span></div>
+    <div class="worst" id="worstBox">
+      <div>
+        <div class="lv" id="wLv">待采集</div>
+        <div class="v" id="wV">--</div>
+        <div class="nm" id="wNm"></div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="m"><b id="mOn" style="color:#28d17c">0</b><span>在线</span></div>
+      <div class="m"><b id="mOff" style="color:#7f97b0">0</b><span>离线</span></div>
+      <div class="m"><b id="mAl" style="color:#ff6273">0</b><span>报警</span></div>
+    </div>
+    <div class="links" id="links"></div>
+    <div class="tip">单击查看主界面 · 右键菜单</div>
+  </div>
+<script>
+const api=window.floatApi;
+let lastLv=-1;
+const AU={1:new Audio('audio/di.mp3'),2:new Audio('audio/didi.mp3'),3:new Audio('audio/dididi.mp3')};
+const LVN=['正常','一级报警','二级报警','三级报警'];
+const LVC=['#00d9ff','#ffd23f','#ff9f40','#ff6273'];
+
+api.onMulti(d=>{
+  document.getElementById('mOn').textContent=d.onlineCount;
+  document.getElementById('mOff').textContent=d.offlineCount;
+  document.getElementById('mAl').textContent=d.alarmCount;
+  const lv=d.worstLevel;
+  document.getElementById('wLv').textContent = d.total? LVN[lv] : '待采集';
+  document.getElementById('wLv').style.color = LVC[lv];
+  document.getElementById('wV').textContent = d.worstValue!=null? ((d.worstValue>0?'+':'')+d.worstValue.toFixed(3)+' kV') : '--';
+  document.getElementById('wV').style.color = LVC[lv];
+  document.getElementById('wNm').textContent = d.worstLabel||'';
+  document.getElementById('worstBox').style.borderColor = lv>=1? LVC[lv] : '#1c3450';
+  const lk=document.getElementById('links');
+  lk.innerHTML=(d.links||[]).map(l=>`<span class="lk ${l.connected?'on':''}">${l.linkId}${l.connected?'●':'○'}</span>`).join('')||'<span class="lk">未启动</span>';
+  // 升级到更高等级才响，避免持续报警时反复鸣响
+  if(lv>lastLv && lv>=1) beep(lv);
+  lastLv=lv;
+});
+api.onConfig(c=>{ window._beep = c.beep; });
+function beep(lv){
+  if(window._beep===false) return;
+  try{const a=AU[lv];if(a){a.currentTime=0;a.play().catch(()=>{})}}catch(e){}
+}
+
+const card=document.getElementById('card');
+let dragging=false, startX=0, startY=0, moved=0, tickPending=false;
+
+card.addEventListener('mousedown',e=>{
+  if(e.button===2)return;
+  if(e.target.id==='cl'){api.close();return}
+  dragging=true;moved=0;startX=e.screenX;startY=e.screenY;
+  api.ignoreMouse(false);
+  api.dragStart();
+});
+window.addEventListener('mousemove',e=>{
+  if(!dragging){hit(e);return}
+  // 兜底：窗口外松开鼠标时收不到 mouseup，靠 buttons 判断结束拖拽
+  if(e.buttons===0){ dragging=false; api.dragEnd(); return }
+  moved=Math.max(moved, Math.abs(e.screenX-startX)+Math.abs(e.screenY-startY));
+  // 拖拽位移全部在主进程按屏幕绝对坐标计算，这里只按帧节流触发，避免相对坐标取整抖动
+  if(moved>4 && !tickPending){
+    tickPending=true;
+    requestAnimationFrame(()=>{ tickPending=false; if(dragging) api.dragTick(); });
+  }
+});
+window.addEventListener('mouseup',()=>{
+  if(!dragging)return;
+  dragging=false;
+  api.dragEnd();
+  if(moved<=4) api.openMain();
+});
+card.addEventListener('contextmenu',e=>{e.preventDefault();api.contextMenu()});
+// 透明区穿透：只有卡片区可交互
+function hit(e){
+  const r=card.getBoundingClientRect();
+  const inside=e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;
+  api.ignoreMouse(!inside);
+}
+api.ignoreMouse(true);
+// 高度随内容（链路标签换行等）自适应，避免底部被裁
+let lastH=0;
+function syncHeight(){
+  const h=Math.ceil(card.getBoundingClientRect().height);
+  if(Math.abs(h-lastH)>=1){ lastH=h; api.resize(h); }
+}
+if(window.ResizeObserver) new ResizeObserver(syncHeight).observe(card);
+window.addEventListener('load', syncHeight);
+syncHeight();
+</script>
+</body>
+</html>

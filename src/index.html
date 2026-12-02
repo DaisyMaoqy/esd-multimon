@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>多路静电传感器实时监测</title>
+<style>
+  :root{
+    --bg:#0b1420; --panel:#121e2e; --panel2:#0f1926; --line:#1e3047;
+    --ink:#e8f1fb; --sub:#8aa2bd; --brand:#00d9ff; --amber:#ffd23f;
+    --orange:#ff9f40; --red:#ff6273; --green:#28d17c;
+    --lv0:#00d9ff; --lv1:#ffd23f; --lv2:#ff9f40; --lv3:#ff6273;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  body{width:1200px;margin:0 auto;font-size:14px}
+  .top{display:flex;align-items:center;gap:14px;padding:14px 20px;background:linear-gradient(90deg,#10263c,#0d1a29);border-bottom:1px solid var(--line)}
+  .top h1{font-size:19px;font-weight:700;letter-spacing:.5px}
+  .top h1 .b{color:var(--brand)}
+  .sp{flex:1}
+  .stat{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub)}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555;display:inline-block}
+  .dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .dot.off{background:#c0392b}
+  .btn{background:#183049;color:var(--ink);border:1px solid #294863;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;transition:.15s}
+  .btn:hover{background:#20415f;border-color:#3a6592}
+  .btn.primary{background:#0a5f7a;border-color:#0f7f9e}
+  .btn.primary:hover{background:#0d7896}
+  .btn.danger{background:#6a1f2a;border-color:#8f2b3a}
+  .btn.sm{padding:5px 10px;font-size:12px}
+  .btn.on{background:#0a5f7a;border-color:#0f7f9e;color:#c8f6ff}
+  .btn.stop{display:inline-flex;align-items:center;gap:5px}
+  .btn.stop .sq{width:6px;height:6px;border-radius:1px;background:currentColor;flex:0 0 auto}
+  .tabs{display:flex;gap:2px;padding:0 20px;background:var(--panel2);border-bottom:1px solid var(--line)}
+  .tab{padding:10px 18px;cursor:pointer;color:var(--sub);font-size:13.5px;border-bottom:2px solid transparent}
+  .tab.active{color:var(--brand);border-bottom-color:var(--brand)}
+  .view{display:none;padding:16px 20px}
+  .view.active{display:block}
+  .kpi-row{display:flex;gap:12px;margin-bottom:14px}
+  .kpi{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+  .kpi b{display:block;font-size:26px;margin-top:4px}
+  .kpi .lbl{font-size:12px;color:var(--sub)}
+  .kpi.alarm b{color:var(--red)}
+  .kpi.warn b{color:var(--amber)}
+  table.grid{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px}
+  table.grid th{background:#0f2438;color:var(--sub);font-weight:600;text-align:left;padding:9px 10px;font-size:12px;position:sticky;top:0}
+  table.grid td{padding:8px 10px;border-top:1px solid var(--line)}
+  table.grid tbody tr{cursor:pointer;transition:.1s}
+  table.grid tbody tr:hover{background:#15293d}
+  table.grid tbody tr.sel{background:#123049;box-shadow:inset 3px 0 0 var(--brand)}
+  .vol{font-variant-numeric:tabular-nums;font-weight:700;font-size:15px}
+  .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;color:#04121c}
+  .offline{color:#7b8a9a;font-style:italic}
+  .tag-l{color:var(--sub);font-size:11px}
+  .detail-wrap{display:flex;gap:16px}
+  .gauge-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;width:360px;flex:none}
+  .chart-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;flex:1;min-width:0}
+  .card-h{font-size:13px;color:var(--sub);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+  .big-num{font-size:40px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+  .sub2{text-align:center;color:var(--sub);font-size:12px;margin-top:2px}
+  .mini-row{display:flex;gap:10px;margin-top:12px}
+  .mini{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+  .mini b{display:block;font-size:17px}
+  .mini span{font-size:11px;color:var(--sub)}
+  /* 配置 */
+  .cfg-sec{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  .cfg-sec h3{font-size:14px;color:var(--brand);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+  .field{display:inline-flex;align-items:center;gap:6px;margin:4px 12px 4px 0;font-size:13px}
+  .field label{color:var(--sub)}
+  input,select{background:#0c1a29;border:1px solid #294863;color:var(--ink);border-radius:7px;padding:6px 9px;font-size:13px}
+  input:focus,select:focus{outline:none;border-color:var(--brand)}
+  input[type=number]{width:92px}
+  input[type=text]{width:150px}
+  .link-box{border:1px solid #24405c;border-radius:10px;padding:12px;margin-bottom:12px;background:var(--panel2)}
+  .link-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
+  .slave-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 8px;border-top:1px dashed #22394f;font-size:12.5px}
+  .slave-row .nm{width:120px}
+  .lv-in{width:56px}
+  .muted{color:var(--sub);font-size:12px}
+  .hintbar{position:fixed;left:20px;bottom:16px;max-width:760px;background:#1a2b1f;border:1px solid #2f5a3a;border-radius:10px;padding:10px 14px;font-size:12.5px;display:none;z-index:50}
+  .hintbar.err{background:#331a1a;border-color:#5a2f2f}
+  .footbar{padding:10px 20px;border-top:1px solid var(--line);color:var(--sub);font-size:12px;display:flex;gap:16px;align-items:center}
+  .checkbox{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+  ::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#274058;border-radius:6px}
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>多路静电传感器 <span class="b">实时监测</span></h1>
+    <span class="stat"><span class="dot" id="collectDot"></span><span id="collectText">未采集</span></span>
+    <span class="stat">链路 <b id="linkOn" style="color:var(--brand)">0/0</b></span>
+    <span class="sp"></span>
+    <label class="checkbox"><input type="checkbox" id="csvChk" checked>存CSV</label>
+    <button class="btn" id="beepBtn">🔊 蜂鸣开</button>
+    <button class="btn" id="floatBtn">悬浮球</button>
+    <button class="btn primary" id="startBtn">▶ 开始采集</button>
+    <button class="btn danger stop" id="stopBtn" style="display:none"><span class="sq"></span>停止</button>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-v="mon">实时监控</div>
+    <div class="tab" data-v="cfg">串口服务器配置</div>
+  </div>
+
+  <!-- 监控视图 -->
+  <div class="view active" id="v-mon">
+    <div class="kpi-row">
+      <div class="kpi"><span class="lbl">通道总数</span><b id="kTotal">0</b></div>
+      <div class="kpi"><span class="lbl">在线</span><b id="kOnline" style="color:var(--green)">0</b></div>
+      <div class="kpi"><span class="lbl">离线</span><b id="kOffline" style="color:var(--sub)">0</b></div>
+      <div class="kpi warn"><span class="lbl">报警中</span><b id="kAlarm">0</b></div>
+      <div class="kpi alarm"><span class="lbl">最高等级</span><b id="kWorst">—</b></div>
+    </div>
+    <table class="grid" id="tbl">
+      <thead><tr>
+        <th>通道</th><th>点位名称</th><th>串口服务器</th><th>从站</th>
+        <th>静电压</th><th>状态</th><th>温度</th><th>湿度</th><th>原始值</th><th>更新时间</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <div style="height:14px"></div>
+    <div class="detail-wrap">
+      <div class="gauge-card">
+        <div class="card-h"><span id="gTitle">单路详情</span><span class="muted" id="gSub"></span></div>
+        <canvas id="gauge" width="328" height="200"></canvas>
+        <div class="big-num" id="gVol">--</div>
+        <div class="sub2" id="gLevel">请选择下方通道查看</div>
+        <div class="mini-row">
+          <div class="mini"><b id="gTemp">--</b><span>温度 ℃</span></div>
+          <div class="mini"><b id="gHum">--</b><span>湿度 %</span></div>
+          <div class="mini"><b id="gRaw">--</b><span>原始值</span></div>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="card-h"><span>实时趋势（最近60点 · 含阈值线）</span><span class="muted" id="cRange"></span></div>
+        <canvas id="chart" width="760" height="272"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- 配置视图 -->
+  <div class="view" id="v-cfg">
+    <div class="cfg-sec">
+      <h3>全局默认报警阈值（V）<span class="muted">通道未单独设置时沿用此处</span></h3>
+      <div class="field"><label>一级(黄)</label><input type="number" id="gT1" min="1" max="3000"></div>
+      <div class="field"><label>二级(橙)</label><input type="number" id="gT2" min="1" max="3000"></div>
+      <div class="field"><label>三级(红)</label><input type="number" id="gT3" min="1" max="3000"></div>
+      <div class="field muted">量程 ±3000V，需满足 一级&lt;二级&lt;三级</div>
+    </div>
+
+    <div class="cfg-sec">
+      <h3>串口服务器链路 <button class="btn sm" id="addLink">＋ 添加链路</button></h3>
+      <div id="linkList"></div>
+      <div class="muted">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。</div>
+    </div>
+
+    <div class="cfg-sec" style="display:flex;gap:12px;align-items:center">
+      <button class="btn primary" id="saveCfg">💾 保存配置</button>
+      <span class="muted" id="cfgMsg"></span>
+    </div>
+  </div>
+
+  <div class="footbar">
+    <span>CSV：<span id="csvName">未开始</span></span>
+    <span>已记录 <b id="csvCount">0</b> 行</span>
+    <span class="sp"></span>
+    <span class="muted">中科飞龙 · 多路串口服务器版</span>
+  </div>
+
+  <div class="hintbar" id="hint"></div>
+
+<script>
+const api = window.esdApi;
+const LV = ['#00d9ff','#ffd23f','#ff9f40','#ff6273'];
+const LVN = ['正常','一级','二级','三级'];
+let config = null;
+let collecting = false;
+let devices = [];        // 最新快照数组
+let selectedId = null;
+let chartData = {};      // deviceId -> [{t,v,grade}]
+const MAXPT = 60;
+let lastBeep = {};       // deviceId -> ts
+
+function $(s){return document.querySelector(s)}
+function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
+
+function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (v>0?'+':'')+v.toFixed(3); }
+function fmtVolV(v){ if(v==null) return '--'; return (v*1000).toFixed(1); }
+
+/* ---------- 配置渲染 ---------- */
+function renderConfig(){
+  $('#gT1').value=config.globalLevels.level1;
+  $('#gT2').value=config.globalLevels.level2;
+  $('#gT3').value=config.globalLevels.level3;
+  const box=$('#linkList'); box.innerHTML='';
+  config.links.forEach((l,li)=>box.appendChild(linkBox(l,li)));
+}
+function linkBox(l,li){
+  const d=el('div','link-box');
+  const head=el('div','link-head');
+  head.innerHTML=`
+    <label class="muted">ID</label><input type="text" data-k="linkId" value="${l.linkId}" style="width:56px">
+    <label class="muted">IP</label><input type="text" data-k="host" value="${l.host}">
+    <label class="muted">端口</label><input type="number" data-k="port" value="${l.port}" style="width:70px">
+    <label class="muted">间隔ms</label><input type="number" data-k="interval" value="${l.interval}" style="width:66px">
+    <label class="muted">超时ms</label><input type="number" data-k="timeout" value="${l.timeout}" style="width:66px">
+    <label class="checkbox"><input type="checkbox" data-k="mock" ${l.mock?'checked':''}>模拟模式</label>
+    <button class="btn sm testBtn">测试连接</button>
+    <button class="btn sm rmLink">删除链路</button>`;
+  d.appendChild(head);
+  (l.slaves||[]).forEach((s,si)=>d.appendChild(slaveRow(l,li,s,si)));
+  const add=el('button','btn sm addSlave','＋ 添加从站通道');
+  d.appendChild(add);
+  // 事件
+  head.querySelector('.rmLink').onclick=()=>{config.links.splice(li,1);renderConfig()};
+  head.querySelector('.testBtn').onclick=()=>{syncLinkFromDom(d,l);api.testConnect(l.host,l.port,l.timeout);hint(`正在测试 ${l.host}:${l.port} …`)};
+  add.onclick=()=>{syncLinkFromDom(d,l);l.slaves.push({slave:(l.slaves.length?Math.max(...l.slaves.map(x=>x.slave)):0)+1,deviceId:l.linkId+'-'+((l.slaves.length)+1),label:'新通道',levels:null});renderConfig()};
+  d._link=l;
+  return d;
+}
+function slaveRow(l,li,s,si){
+  const hasLv=!!(s.levels);
+  const r=el('div','slave-row');
+  r.innerHTML=`
+    <label class="muted">从站</label><input type="number" class="lv-in" data-k="slave" value="${s.slave}" min="1" max="247">
+    <input type="text" class="nm" data-k="label" value="${s.label||''}" placeholder="点位名称">
+    <input type="text" data-k="deviceId" value="${s.deviceId||''}" placeholder="通道ID" style="width:96px">
+    <label class="checkbox"><input type="checkbox" class="indChk" ${hasLv?'checked':''}>独立阈值</label>
+    <span class="lvSet" style="${hasLv?'':'display:none'}">
+      <input type="number" class="lv-in" data-k="t1" value="${hasLv?s.levels.level1:config.globalLevels.level1}">
+      <input type="number" class="lv-in" data-k="t2" value="${hasLv?s.levels.level2:config.globalLevels.level2}">
+      <input type="number" class="lv-in" data-k="t3" value="${hasLv?s.levels.level3:config.globalLevels.level3}">
+    </span>
+    <button class="btn sm rmSlave">删</button>`;
+  r.querySelector('.indChk').onchange=e=>{r.querySelector('.lvSet').style.display=e.target.checked?'':'none'};
+  r.querySelector('.rmSlave').onclick=()=>{syncLinkFromDom(r.closest('.link-box'),l);l.slaves.splice(si,1);renderConfig()};
+  r._slave=s;
+  return r;
+}
+function syncLinkFromDom(container,l){
+  container.querySelectorAll('.link-head [data-k]').forEach(inp=>{
+    const k=inp.dataset.k;
+    if(k==='mock')l.mock=inp.checked;
+    else if(k==='port'||k==='interval'||k==='timeout')l[k]=parseInt(inp.value,10)||l[k];
+    else l[k]=inp.value;
+  });
+  const rows=container.querySelectorAll('.slave-row');
+  const newSlaves=[];
+  rows.forEach(r=>{
+    const g=(k)=>r.querySelector(`[data-k="${k}"]`);
+    const s={slave:parseInt(g('slave').value,10)||1,label:g('label').value,deviceId:g('deviceId').value};
+    if(r.querySelector('.indChk').checked){
+      s.levels={level1:+g('t1').value,level2:+g('t2').value,level3:+g('t3').value};
+    }
+    newSlaves.push(s);
+  });
+  l.slaves=newSlaves;
+}
+function collectConfig(){
+  const c=JSON.parse(JSON.stringify(config));
+  c.globalLevels={level1:+$('#gT1').value,level2:+$('#gT2').value,level3:+$('#gT3').value};
+  c.links=[];
+  document.querySelectorAll('.link-box').forEach(d=>{syncLinkFromDom(d,d._link);c.links.push(d._link)});
+  return c;
+}
+$('#addLink').onclick=()=>{config=collectConfig();config.links.push({linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:1000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
+$('#saveCfg').onclick=()=>{
+  config=collectConfig();
+  if(!config.links.length){return hint('至少配置一条链路',true)}
+  api.setConfig(config);
+  $('#cfgMsg').textContent='已保存'+(collecting?'（采集中已热重启链路）':'');
+  hint('配置已保存');
+};
+
+/* ---------- 总览表 ---------- */
+function renderTable(){
+  const tb=$('#tbl tbody');
+  // 复用行，增量更新
+  const ids=devices.map(d=>d.deviceId);
+  if(tb.childElementCount!==ids.length || [...tb.children].some((tr,i)=>tr.dataset.id!==ids[i])){
+    tb.innerHTML='';
+    devices.forEach(d=>{
+      const tr=el('tr');tr.dataset.id=d.deviceId;
+      tr.innerHTML=`<td>${d.deviceId}</td><td>${d.label||''}</td>
+        <td class="tag-l">${d.host||''}:${d.port||''}</td><td>${d.slave||''}</td>
+        <td class="vol"></td><td class="st"></td><td class="tp"></td>
+        <td class="hm"></td><td class="rw"></td><td class="tm muted"></td>`;
+      tr.onclick=()=>selectDevice(d.deviceId);
+      tb.appendChild(tr);
+    });
+  }
+  devices.forEach((d,i)=>{
+    const tr=tb.children[i]; if(!tr)return;
+    const vol=tr.querySelector('.vol'), st=tr.querySelector('.st');
+    if(d.waiting||!d.online){vol.textContent='--';vol.style.color='var(--sub)';st.innerHTML='<span class="offline">离线</span>'}
+    else{
+      vol.textContent=fmtVol(d.value)+' kV';
+      vol.style.color=d.grade>=1?LV[d.grade]:'var(--ink)';
+      st.innerHTML=`<span class="pill" style="background:${LV[d.grade]}">${LVN[d.grade]}</span>`;
+    }
+    tr.querySelector('.tp').textContent=d.temperature!=null?d.temperature:'-';
+    tr.querySelector('.hm').textContent=d.humidity!=null?d.humidity:'-';
+    tr.querySelector('.rw').textContent=d.raw!=null?d.raw:'-';
+    tr.querySelector('.tm').textContent=d.date?d.date.split(' ')[1]||d.date:'';
+    if(d.deviceId===selectedId)tr.classList.add('sel');else tr.classList.remove('sel');
+  });
+}
+function updateKpis(){
+  const on=devices.filter(d=>d.online&&!d.waiting);
+  const alarm=on.filter(d=>d.grade>=1);
+  let worst=0,wd=null;on.forEach(d=>{if(d.grade>worst){worst=d.grade;wd=d}});
+  $('#kTotal').textContent=devices.length;
+  $('#kOnline').textContent=on.length;
+  $('#kOffline').textContent=devices.length-on.length;
+  $('#kAlarm').textContent=alarm.length;
+  $('#kWorst').textContent=worst?LVN[worst]+'报警':'正常';
+  $('#kWorst').style.color=worst?LV[worst]:'var(--green)';
+  const lc=window._links||[];$('#linkOn').textContent=lc.filter(l=>l.connected).length+'/'+lc.length;
+}
+
+/* ---------- 数据到达 ---------- */
+api.onData(d=>{
+  devices=d.devices; window._links=d.links;
+  d.devices.forEach(x=>{
+    if(x.online&&!x.waiting){
+      (chartData[x.deviceId]=chartData[x.deviceId]||[]).push({t:x.ts||Date.now(),v:x.value,grade:x.grade});
+      if(chartData[x.deviceId].length>MAXPT)chartData[x.deviceId].shift();
+      // 分级蜂鸣（升级到更高等级时触发，节流2s）
+      if(config.beep&&x.justEscalated&&x.grade>=1){
+        const nowT=Date.now();
+        if(!lastBeep[x.deviceId]||nowT-lastBeep[x.deviceId]>2000){lastBeep[x.deviceId]=nowT;beep(x.grade);}
+      }
+    }
+  });
+  renderTable();updateKpis();drawGauge();drawChart();
+});
+api.onConfig(c=>{config=c;renderConfig();syncBeepBtn()});
+api.onCollectState(s=>{collecting=s.collecting;$('#startBtn').style.display=collecting?'none':'';$('#stopBtn').style.display=collecting?'':'none';$('#collectDot').className='dot '+(collecting?'on':'off');$('#collectText').textContent=collecting?'采集中':'未采集';$('#csvChk').checked=s.saveCsv});
+api.onAppError(m=>hint(m,true));
+api.onNotice&&api.onNotice(n=>hint(n.msg, n.level==='warn'));
+api.onCsvInfo(d=>{$('#csvName').textContent=pathName(d.file)});
+api.onCsvDone(d=>{$('#csvName').textContent=pathName(d.file);$('#csvCount').textContent=d.count;hint(`采集结束，已保存 ${d.count} 条 → ${pathName(d.file)}`)});
+api.onTestResult(r=>{hint(`${r.host}:${r.port} ${r.ok?'✓ 连接成功':'✗ '+r.msg}`,!r.ok)});
+
+function pathName(p){try{return p.split(/[\\/]/).pop()}catch(e){return p}}
+
+/* ---------- 蜂鸣 ---------- */
+const AU={1:new Audio('audio/di.mp3'),2:new Audio('audio/didi.mp3'),3:new Audio('audio/dididi.mp3')};
+function beep(lv){try{const a=AU[lv];if(a){a.currentTime=0;a.play().catch(()=>{})}}catch(e){}}
+function syncBeepBtn(){const b=$('#beepBtn');if(!config)return;b.textContent=config.beep?'🔊 蜂鸣开':'🔇 蜂鸣关';b.classList.toggle('on',config.beep)}
+$('#beepBtn').onclick=()=>{config.beep=!config.beep;api.setBeep(config.beep);syncBeepBtn()};
+
+/* ---------- 详情选择 ---------- */
+function selectDevice(id){selectedId=id;renderTable();drawGauge();drawChart()}
+
+/* ---------- 弧形仪表 ---------- */
+function drawGauge(){
+  const cv=$('#gauge'),ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  const d=devices.find(x=>x.deviceId===selectedId);
+  if(!selectedId||!d){$('#gVol').textContent='--';$('#gVol').style.color='var(--ink)';$('#gLevel').textContent='请选择下方通道';return}
+  const lv=config.globalLevels; const own=d.levels||lv;
+  const cx=W/2,cy=H-18,R=130,a0=Math.PI, a1=Math.PI*2;
+  // 量程 ±3000V 映射到 [a0,a1]；色带按阈值分区
+  const VMAX=3000;
+  const ang=v=>a0+(Math.max(-VMAX,Math.min(VMAX,v)+VMAX)/(2*VMAX))*(a1-a0);
+  // 分段填充
+  const segs=[[-VMAX,-own.level3,'#ff6273'],[-own.level3,-own.level2,'#ff9f40'],[-own.level2,-own.level1,'#ffd23f'],
+             [-own.level1,own.level1,'#00d9ff'],[own.level1,own.level2,'#ffd23f'],[own.level2,own.level3,'#ff9f40'],[own.level3,VMAX,'#ff6273']];
+  ctx.lineWidth=18;ctx.lineCap='butt';
+  segs.forEach(s=>{ctx.beginPath();ctx.strokeStyle=s[2];ctx.globalAlpha=.85;ctx.arc(cx,cy,R,ang(s[0]),ang(s[1]));ctx.stroke()});
+  ctx.globalAlpha=1;
+  // 阈值刻度
+  ctx.strokeStyle='#04121c';ctx.lineWidth=2;
+  [own.level1,own.level2,own.level3,-own.level1,-own.level2,-own.level3].forEach(v=>{ctx.beginPath();ctx.moveTo(cx+Math.cos(ang(v))*(R-9),cy+Math.sin(ang(v))*(R-9));ctx.lineTo(cx+Math.cos(ang(v))*(R+9),cy+Math.sin(ang(v))*(R+9));ctx.stroke()});
+  // 指针
+  const vV=d.value!=null?d.value*1000:0;const pa=ang(vV);
+  ctx.strokeStyle=d.online?(LV[d.grade]):'#556';ctx.lineWidth=4;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(pa)*(R-14),cy+Math.sin(pa)*(R-14));ctx.stroke();
+  ctx.fillStyle='#e8f1fb';ctx.beginPath();ctx.arc(cx,cy,6,0,7);ctx.fill();
+  // 文字
+  $('#gTitle').textContent=d.deviceId+' · '+(d.label||'');
+  $('#gSub').textContent=(d.host||'')+':'+(d.port||'')+' 从站'+d.slave;
+  $('#gVol').textContent=fmtVol(d.value)+' kV';
+  $('#gVol').style.color=d.grade>=1?LV[d.grade]:'var(--brand)';
+  $('#gLevel').innerHTML=d.online?`<span style="color:${LV[d.grade]}">${LVN[d.grade]}${d.grade?'报警':''}</span>`:'<span class="offline">通道离线</span>';
+  $('#gTemp').textContent=d.temperature!=null?d.temperature:'--';
+  $('#gHum').textContent=d.humidity!=null?d.humidity:'--';
+  $('#gRaw').textContent=d.raw!=null?d.raw:'--';
+}
+
+/* ---------- 趋势曲线 ---------- */
+function drawChart(){
+  const cv=$('#chart'),ctx=cv.getContext('2d');const W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  const arr=chartData[selectedId]||[];
+  const lv=(devices.find(x=>x.deviceId===selectedId)||{}).levels||config.globalLevels;
+  const range=3000;$('#cRange').textContent='量程 ±3.0kV';
+  const pad=34;const px=v=>pad+ (arr.length<=1?0:(v));
+  const yof=v=>{const yv=Math.max(-range,Math.min(range,v*1000));return 12+(range-yv)/(2*range)*(H-28)};
+  // 网格+零线
+  ctx.strokeStyle='#1e3047';ctx.lineWidth=1;
+  for(let g=-3000;g<=3000;g+=1000){const y=yof(g/1000);ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-10,y);ctx.stroke();ctx.fillStyle='#5f7691';ctx.font='10px sans-serif';ctx.fillText((g/1000).toFixed(0)+'k',4,y+3)}
+  // 阈值线
+  [[lv.level1,'#ffd23f'],[lv.level2,'#ff9f40'],[lv.level3,'#ff6273']].forEach(t=>{
+    ctx.strokeStyle=t[1];ctx.setLineDash([5,4]);ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(pad,yof(t[0]/1000));ctx.lineTo(W-10,yof(t[0]/1000));ctx.stroke();
+    ctx.beginPath();ctx.moveTo(pad,yof(-t[0]/1000));ctx.lineTo(W-10,yof(-t[0]/1000));ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1});
+  if(!selectedId||!arr.length){ctx.fillStyle='#5f7691';ctx.font='13px sans-serif';ctx.fillText('暂无数据',W/2-30,H/2);return}
+  const step=(W-pad-14)/Math.max(1,MAXPT-1);
+  const xof=i=>pad+ (MAXPT-arr.length+i)*step;
+  // 面积
+  ctx.beginPath();ctx.moveTo(xof(0),yof(arr[0].v));
+  arr.forEach((p,i)=>ctx.lineTo(xof(i),yof(p.v)));
+  ctx.strokeStyle='#00d9ff';ctx.lineWidth=2;ctx.stroke();
+  // 点按等级上色
+  arr.forEach((p,i)=>{ctx.fillStyle=LV[p.grade];ctx.beginPath();ctx.arc(xof(i),yof(p.v),3,0,7);ctx.fill()});
+}
+
+/* ---------- 标签页 ---------- */
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');$('#v-'+t.dataset.v).classList.add('active');
+});
+$('#startBtn').onclick=()=>{api.start({saveCsv:$('#csvChk').checked});hint('已开始采集')};
+$('#stopBtn').onclick=()=>api.stop();
+$('#floatBtn').onclick=()=>api.toggleFloat();
+
+function hint(msg,err){const h=$('#hint');h.textContent=msg;h.className='hintbar'+(err?' err':'');h.style.display='block';clearTimeout(h._t);h._t=setTimeout(()=>h.style.display='none',4000)}
+
+/* ---------- 初始化 ---------- */
+(async()=>{
+  config=await api.getConfig();
+  renderConfig();syncBeepBtn();
+  // 先按配置的通道建空表
+  devices=[];renderTable();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+/**
+ * 静电判级规则（唯一真源，与 esd-desktop-2.0 同口径）
+ * 主进程判级写 CSV、渲染层展示、悬浮球汇总共用同一组阈值与颜色。
+ */
+'use strict';
+
+const THRESHOLDS = Object.freeze({
+  level1: 500,
+  level2: 1000,
+  level3: 1500
+});
+
+const LEVEL_NAMES = Object.freeze(['正常', '一级报警', '二级报警', '三级报警']);
+const LEVEL_COLORS = Object.freeze(['#00d9ff', '#ffd23f', '#ff9f40', '#ff6273']);
+
+const ALARM_V_MAX = 3000;   // ±3000V 量程上限
+
+/** 把用户输入规范化为 t1<t2<t3 且都在 [1,3000] 内 */
+function normalizeLevels(o, fallback) {
+  const src = o && typeof o === 'object' ? o : {};
+  const fb = fallback || THRESHOLDS;
+  const positive = (v, d) => (Number.isFinite(v) && v > 0 ? Math.min(ALARM_V_MAX, Math.round(v)) : d);
+  let t1 = positive(src.level1 != null ? src.level1 : src.t1, fb.level1);
+  let t2 = positive(src.level2 != null ? src.level2 : src.t2, fb.level2);
+  let t3 = positive(src.level3 != null ? src.level3 : src.t3, fb.level3);
+  if (t2 <= t1) t2 = t1 + 1;
+  if (t3 <= t2) t3 = t2 + 1;
+  if (t3 > ALARM_V_MAX) t3 = ALARM_V_MAX;
+  if (t2 >= t3) t2 = t3 - 1;
+  if (t1 >= t2) t1 = t2 - 1;
+  return { level1: t1, level2: t2, level3: t3 };
+}
+
+/**
+ * 按静电压（kV）判定报警等级。
+ * 规则：|V| = |valueKV * 1000|；>t3 → 3 红 / >t2 → 2 橙 / >t1 → 1 黄 / else → 0。
+ */
+function gradeByVoltage(valueKV, levels) {
+  const kv = Number(valueKV);
+  const safeKV = Number.isFinite(kv) ? kv : 0;
+  const absVolt = Math.abs(safeKV * 1000);
+  const t1 = levels && Number.isFinite(levels.level1) ? levels.level1 : THRESHOLDS.level1;
+  const t2 = levels && Number.isFinite(levels.level2) ? levels.level2 : THRESHOLDS.level2;
+  const t3 = levels && Number.isFinite(levels.level3) ? levels.level3 : THRESHOLDS.level3;
+  let level = 0;
+  if (absVolt > t3) level = 3;
+  else if (absVolt > t2) level = 2;
+  else if (absVolt > t1) level = 1;
+  return {
+    absVolt: absVolt,
+    level: level,
+    levelName: LEVEL_NAMES[level],
+    color: LEVEL_COLORS[level]
+  };
+}
+
+module.exports = {
+  gradeByVoltage,
+  normalizeLevels,
+  THRESHOLDS,
+  LEVEL_NAMES,
+  LEVEL_COLORS,
+  ALARM_V_MAX
+};
