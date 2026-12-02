@@ -9,7 +9,7 @@
  */
 'use strict';
 
-const { app, BrowserWindow, ipcMain, screen, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Menu, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { ModbusTcpLink, MockLink } = require('./src/modbus-link');
@@ -18,6 +18,7 @@ const { gradeByVoltage, normalizeLevels, THRESHOLDS, LEVEL_NAMES, LEVEL_COLORS }
 let win = null;
 let floatWin = null;
 let quitting = false;
+let tray = null;       // 系统托盘：主窗口隐藏后仍能看到程序在运行并退出
 
 const links = new Map();          // linkId -> link 实例
 const devices = new Map();        // deviceId -> 最新状态快照
@@ -315,7 +316,11 @@ function createFloatWin() {
     }
   });
   floatWin.setIgnoreMouseEvents(true, { forward: true });
-  floatWin.on('closed', () => { floatWin = null; });
+  floatWin.on('closed', () => {
+    floatWin = null;
+    // 主窗口已点 × 隐藏（或已销毁）时，再关闭悬浮球就再无可见界面，直接退出程序。
+    if (!quitting && (!win || win.isDestroyed() || !win.isVisible())) quitApp();
+  });
 }
 function pushFloat(devicesArr, linksArr) {
   if (!floatWin || floatWin.isDestroyed()) return;
@@ -380,9 +385,27 @@ function quitApp() {
   if (quitting) return;
   quitting = true;
   stopAll(); closeCsv();
+  if (tray) { tray.destroy(); tray = null; }
   if (floatWin && !floatWin.isDestroyed()) floatWin.close();
   if (win && !win.isDestroyed()) win.close();
   app.quit();
+}
+
+// 系统托盘：主窗口点 × 只隐藏，进程与悬浮球继续在后台监测；
+// 托盘提供常驻入口和“退出程序”，避免用户找不到进程而反复双击 exe 叠出多套实例。
+function createTray() {
+  if (tray) return;
+  app.getFileIcon(process.execPath, { size: 'small' }).then(icon => {
+    if (quitting) return;
+    tray = new Tray(icon);
+    tray.setToolTip('静电传感器多设备监测');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示主界面', click: showMainWindow },
+      { type: 'separator' },
+      { label: '退出程序', click: quitApp }
+    ]));
+    tray.on('click', showMainWindow);
+  }).catch(() => { /* 取图标失败不影响主流程 */ });
 }
 
 // ---------- IPC ----------
@@ -429,7 +452,13 @@ ipcMain.on('open-external', (e, urlOrPath) => {
 });
 // 悬浮球
 ipcMain.on('toggle-float', () => { if (floatWin && !floatWin.isDestroyed()) floatWin.isVisible() ? floatWin.hide() : floatWin.show(); else createFloatWin(); });
-ipcMain.on('float-close', () => { if (floatWin && !floatWin.isDestroyed()) floatWin.hide(); if (win && !win.isDestroyed() && !win.isVisible()) showMainWindow(); });
+ipcMain.on('float-close', () => {
+  if (quitting) return;
+  // 主窗口已点 × 隐藏（或已销毁）时，关掉悬浮球就再无可见界面，直接退出程序；
+  // 主窗口仍可见时只收起悬浮球，不打断监测。
+  if (!win || win.isDestroyed() || !win.isVisible()) { quitApp(); return; }
+  if (floatWin && !floatWin.isDestroyed()) floatWin.hide();
+});
 ipcMain.on('float-ignore', (e, ignore) => { if (floatWin && !floatWin.isDestroyed()) floatWin.setIgnoreMouseEvents(!!ignore, { forward: true }); });
 // 拖拽：位移全部按屏幕绝对光标的 DIP 坐标计算（不依赖窗口内 clientX，避免移动后坐标反向反馈）
 let floatDrag = null;
@@ -489,13 +518,28 @@ function onDisplayMetricsChanged() {
   }
 }
 
-app.whenReady().then(() => {
-  config = loadConfig();
-  recomputeFloatMetrics();
-  screen.on('display-metrics-changed', onDisplayMetricsChanged);
-  createWindow();
-  createFloatWin();
-  app.on('activate', () => { showMainWindow(); if (!floatWin || floatWin.isDestroyed()) createFloatWin(); else floatWin.show(); });
-});
+// 单实例锁：重复双击 exe 只唤出已有窗口，避免多套主进程/渲染进程叠加拖垮内存。
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMainWindow());
+}
+
+if (gotLock) {
+  app.whenReady().then(() => {
+    config = loadConfig();
+    recomputeFloatMetrics();
+    screen.on('display-metrics-changed', onDisplayMetricsChanged);
+    createWindow();
+    createFloatWin();
+    createTray();       // 托盘常驻入口：显示主界面 / 退出程序
+    app.on('activate', () => { showMainWindow(); if (!floatWin || floatWin.isDestroyed()) createFloatWin(); else floatWin.show(); });
+  });
+}
 app.on('window-all-closed', () => { if (quitting) return; stopAll(); closeCsv(); if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => { quitting = true; stopAll(); closeCsv(); });
+app.on('before-quit', () => {
+  quitting = true;
+  if (tray) { tray.destroy(); tray = null; }
+  stopAll(); closeCsv();
+});
