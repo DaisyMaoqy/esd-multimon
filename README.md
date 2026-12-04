@@ -22,7 +22,7 @@
 ## 运行
 
 ```
-cd E:\mqy\静电\esd-multimon
+cd E:\mqy\git\esd-multimon
 npm install        # 只装 electron 开发依赖，无 serialport
 npm start          # 或双击 启动.bat（首次自动装依赖）
 ```
