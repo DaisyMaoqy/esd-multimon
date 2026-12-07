@@ -1,49 +1,3 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  html,body{background:transparent;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-  .card{width:236px;background:rgba(12,24,38,.94);border:1px solid #23405c;border-radius:16px;
-        padding:12px 14px;color:#e8f1fb;box-shadow:0 10px 30px rgba(0,0,0,.5);cursor:move;user-select:none}
-  .hd{display:flex;align-items:center;gap:8px;font-size:12px;color:#8aa2bd;margin-bottom:8px}
-  .hd .sp{flex:1}
-  .hd .x{cursor:pointer;color:#6b7f95;font-size:15px}
-  .hd .x:hover{color:#ff6273}
-  .worst{display:flex;align-items:baseline;gap:8px;padding:8px 10px;border-radius:12px;background:#0d1c2c;border:1px solid #1c3450}
-  .worst .lv{font-size:13px;font-weight:700}
-  .worst .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
-  .worst .nm{font-size:11px;color:#8aa2bd;margin-top:2px}
-  .row{display:flex;gap:8px;margin-top:8px}
-  .m{flex:1;background:#0d1c2c;border:1px solid #1c3450;border-radius:10px;padding:6px;text-align:center}
-  .m b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
-  .m span{font-size:10px;color:#7f97b0}
-  .links{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
-  .lk{font-size:10px;padding:2px 7px;border-radius:20px;background:#16283a;color:#7f97b0;border:1px solid #22405c}
-  .lk.on{color:#c8f6ff;border-color:#0f7f9e;background:#0a3a4a}
-  .tip{font-size:10px;color:#5f7691;text-align:center;margin-top:7px}
-</style>
-</head>
-<body>
-  <div class="card" id="card">
-    <div class="hd"><span>多路静电监测</span><span class="sp"></span><span class="x" id="cl">✕</span></div>
-    <div class="worst" id="worstBox">
-      <div>
-        <div class="lv" id="wLv">待采集</div>
-        <div class="v" id="wV">--</div>
-        <div class="nm" id="wNm"></div>
-      </div>
-    </div>
-    <div class="row">
-      <div class="m"><b id="mOn" style="color:#28d17c">0</b><span>在线</span></div>
-      <div class="m"><b id="mOff" style="color:#7f97b0">0</b><span>离线</span></div>
-      <div class="m"><b id="mAl" style="color:#ff6273">0</b><span>报警</span></div>
-    </div>
-    <div class="links" id="links"></div>
-    <div class="tip">单击查看主界面 · 右键菜单</div>
-  </div>
-<script>
 const api=window.floatApi;
 let lastLv=-1;
 const AU={1:new Audio('audio/di.mp3'),2:new Audio('audio/didi.mp3'),3:new Audio('audio/dididi.mp3')};
@@ -117,6 +71,3 @@ function syncHeight(){
 if(window.ResizeObserver) new ResizeObserver(syncHeight).observe(card);
 window.addEventListener('load', syncHeight);
 syncHeight();
-</script>
-</body>
-</html>

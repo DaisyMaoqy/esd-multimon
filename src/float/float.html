@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="float.css">
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="hd"><span>多路静电监测</span><span class="sp"></span><span class="x" id="cl">✕</span></div>
+    <div class="worst" id="worstBox">
+      <div>
+        <div class="lv" id="wLv">待采集</div>
+        <div class="v" id="wV">--</div>
+        <div class="nm" id="wNm"></div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="m"><b id="mOn" style="color:#28d17c">0</b><span>在线</span></div>
+      <div class="m"><b id="mOff" style="color:#7f97b0">0</b><span>离线</span></div>
+      <div class="m"><b id="mAl" style="color:#ff6273">0</b><span>报警</span></div>
+    </div>
+    <div class="links" id="links"></div>
+    <div class="tip">单击查看主界面 · 右键菜单</div>
+  </div>
+<script src="float.js"></script>
+</body>
+</html>
