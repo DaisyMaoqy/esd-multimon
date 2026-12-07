@@ -1,0 +1,7 @@
+/* 样式汇总：构建脚本会按此顺序把所有 @import 内联到单文件 */
+@import "./00-base.css";
+@import "./10-topbar.css";
+@import "./20-view.css";
+@import "./30-table.css";
+@import "./40-detail.css";
+@import "./50-config.css";

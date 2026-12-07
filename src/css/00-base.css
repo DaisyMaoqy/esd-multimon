@@ -1,0 +1,14 @@
+/* 全局变量与基础样式 */
+:root{
+  --bg:#0b1420; --panel:#121e2e; --panel2:#0f1926; --line:#1e3047;
+  --ink:#e8f1fb; --sub:#8aa2bd; --brand:#00d9ff; --amber:#ffd23f;
+  --orange:#ff9f40; --red:#ff6273; --green:#28d17c;
+  --lv0:#00d9ff; --lv1:#ffd23f; --lv2:#ff9f40; --lv3:#ff6273;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+body{width:1200px;margin:0 auto;font-size:14px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.top,.tabs,.footbar{flex:none}
+.sp{flex:1}
+.muted{color:var(--sub);font-size:12px}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#274058;border-radius:6px}

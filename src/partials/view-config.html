@@ -1,0 +1,21 @@
+  <!-- 配置视图 -->
+  <div class="view" id="v-cfg">
+    <div class="cfg-sec">
+      <h3>全局默认报警阈值（V）<span class="muted">通道未单独设置时沿用此处</span></h3>
+      <div class="field"><label>一级(黄)</label><input type="number" id="gT1" min="1" max="3000"></div>
+      <div class="field"><label>二级(橙)</label><input type="number" id="gT2" min="1" max="3000"></div>
+      <div class="field"><label>三级(红)</label><input type="number" id="gT3" min="1" max="3000"></div>
+      <div class="field muted">量程 ±3000V，需满足 一级&lt;二级&lt;三级</div>
+    </div>
+
+    <div class="cfg-sec link-sec">
+      <h3>串口服务器链路 <button class="btn sm" id="addLink">＋ 添加链路</button></h3>
+      <div id="linkList"></div>
+      <div class="muted" style="flex:none;margin-top:8px">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。</div>
+    </div>
+
+    <div class="cfg-sec" style="display:flex;gap:12px;align-items:center">
+      <button class="btn primary" id="saveCfg">💾 保存配置</button>
+      <span class="muted" id="cfgMsg"></span>
+    </div>
+  </div>

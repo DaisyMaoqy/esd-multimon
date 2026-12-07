@@ -1,0 +1,10 @@
+/* 视图容器与监控页布局 */
+.view{display:none;padding:16px 20px;flex:1;min-height:0;overflow-y:auto}
+.view.active{display:block}
+.kpi-row{display:flex;gap:12px;margin-bottom:14px}
+.kpi{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.kpi b{display:block;font-size:26px;margin-top:4px}
+.kpi .lbl{font-size:12px;color:var(--sub)}
+.kpi.alarm b{color:var(--red)}
+.kpi.warn b{color:var(--amber)}
+.detail-wrap{display:flex;gap:16px;align-items:stretch}

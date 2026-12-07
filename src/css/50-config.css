@@ -1,0 +1,18 @@
+/* 配置页：框架固定，仅链路列表滚动 */
+#v-cfg.active{display:flex;flex-direction:column;overflow:hidden}
+#v-cfg .cfg-sec{flex:none}
+#v-cfg .cfg-sec.link-sec{flex:1;min-height:0;display:flex;flex-direction:column}
+#linkList{flex:1;min-height:0;overflow-y:auto;padding-right:4px}
+.cfg-sec{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.cfg-sec h3{font-size:14px;color:var(--brand);margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.field{display:inline-flex;align-items:center;gap:6px;margin:4px 12px 4px 0;font-size:13px}
+.field label{color:var(--sub)}
+input,select{background:#0c1a29;border:1px solid #294863;color:var(--ink);border-radius:7px;padding:6px 9px;font-size:13px}
+input:focus,select:focus{outline:none;border-color:var(--brand)}
+input[type=number]{width:92px}
+input[type=text]{width:150px}
+.link-box{border:1px solid #24405c;border-radius:10px;padding:12px;margin-bottom:12px;background:var(--panel2)}
+.link-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
+.slave-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 8px;border-top:1px dashed #22394f;font-size:12.5px}
+.slave-row .nm{width:120px}
+.lv-in{width:56px}

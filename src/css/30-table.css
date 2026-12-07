@@ -1,0 +1,13 @@
+/* 总览表格 */
+.tbl-wrap{max-height:232px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table.grid{width:100%;border-collapse:collapse;background:var(--panel);font-size:13px}
+table.grid th{background:#0f2438;color:var(--sub);font-weight:600;text-align:left;padding:9px 10px;font-size:12px;position:sticky;top:0}
+table.grid td{padding:8px 10px;border-top:1px solid var(--line)}
+table.grid tbody tr{cursor:pointer;transition:.1s}
+table.grid tbody tr:hover{background:#15293d}
+table.grid tbody tr.sel{background:#123049;box-shadow:inset 3px 0 0 var(--brand)}
+.ellip{display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vol{font-variant-numeric:tabular-nums;font-weight:700;font-size:15px}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;color:#04121c}
+.offline{color:#7b8a9a;font-style:italic}
+.tag-l{color:var(--sub);font-size:11px}

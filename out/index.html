@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>多路静电传感器实时监测</title>
+<!-- 样式源码见 src/css/（app.css 汇总），构建后为 out/app.css -->
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- 视图源码见 src/partials/，构建时内联 -->
+  <div class="top">
+    <h1>多路静电传感器 <span class="b">实时监测</span></h1>
+    <span class="stat"><span class="dot" id="collectDot"></span><span id="collectText">未采集</span></span>
+    <span class="stat">链路 <b id="linkOn" style="color:var(--brand)">0/0</b></span>
+    <span class="sp"></span>
+    <label class="checkbox"><input type="checkbox" id="csvChk" checked>存CSV</label>
+    <button class="btn" id="beepBtn">🔊 蜂鸣开</button>
+    <button class="btn" id="floatBtn">悬浮球</button>
+    <button class="btn primary" id="startBtn">▶ 开始采集</button>
+    <button class="btn danger stop" id="stopBtn" style="display:none"><span class="sq"></span>停止</button>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-v="mon">实时监控</div>
+    <div class="tab" data-v="cfg">串口服务器配置</div>
+  </div>
+
+  <!-- 监控视图 -->
+  <div class="view active" id="v-mon">
+    <div class="kpi-row">
+      <div class="kpi"><span class="lbl">通道总数</span><b id="kTotal">0</b></div>
+      <div class="kpi"><span class="lbl">在线</span><b id="kOnline" style="color:var(--green)">0</b></div>
+      <div class="kpi"><span class="lbl">离线</span><b id="kOffline" style="color:var(--sub)">0</b></div>
+      <div class="kpi warn"><span class="lbl">报警中</span><b id="kAlarm">0</b></div>
+      <div class="kpi alarm"><span class="lbl">最高等级</span><b id="kWorst">—</b></div>
+    </div>
+    <div class="tbl-wrap">
+      <table class="grid" id="tbl">
+        <thead><tr>
+          <th>通道</th><th>点位名称</th><th>串口服务器</th><th>从站</th>
+          <th>静电压</th><th>状态</th><th>温度</th><th>湿度</th><th>原始值</th><th>更新时间</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div style="height:14px"></div>
+    <div class="detail-wrap">
+      <div class="gauge-card">
+        <div class="card-h"><span id="gTitle">单路详情</span><span class="muted" id="gSub"></span></div>
+        <canvas id="gauge" width="328" height="200"></canvas>
+        <div class="big-num" id="gVol">--</div>
+        <div class="sub2" id="gLevel">请选择下方通道查看</div>
+        <div class="mini-row">
+          <div class="mini"><b id="gTemp">--</b><span>温度 ℃</span></div>
+          <div class="mini"><b id="gHum">--</b><span>湿度 %</span></div>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="card-h"><span>实时趋势（最近60点 · XY轴自适应）</span><span class="muted" id="cRange"></span></div>
+        <canvas id="chart" width="760" height="272"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- 配置视图 -->
+  <div class="view" id="v-cfg">
+    <div class="cfg-sec">
+      <h3>全局默认报警阈值（V）<span class="muted">通道未单独设置时沿用此处</span></h3>
+      <div class="field"><label>一级(黄)</label><input type="number" id="gT1" min="1" max="3000"></div>
+      <div class="field"><label>二级(橙)</label><input type="number" id="gT2" min="1" max="3000"></div>
+      <div class="field"><label>三级(红)</label><input type="number" id="gT3" min="1" max="3000"></div>
+      <div class="field muted">量程 ±3000V，需满足 一级&lt;二级&lt;三级</div>
+    </div>
+
+    <div class="cfg-sec link-sec">
+      <h3>串口服务器链路 <button class="btn sm" id="addLink">＋ 添加链路</button></h3>
+      <div id="linkList"></div>
+      <div class="muted" style="flex:none;margin-top:8px">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。</div>
+    </div>
+
+    <div class="cfg-sec" style="display:flex;gap:12px;align-items:center">
+      <button class="btn primary" id="saveCfg">💾 保存配置</button>
+      <span class="muted" id="cfgMsg"></span>
+    </div>
+  </div>
+
+  <div class="footbar">
+    <span>CSV：<span id="csvName">未开始</span></span>
+    <span>已记录 <b id="csvCount">0</b> 行</span>
+    <span class="sp"></span>
+    <span class="muted">中科飞龙 · 多路串口服务器版</span>
+  </div>
+
+  <div class="hintbar" id="hint"></div>
+
+<!-- 脚本源码见 src/js/（app.js 为入口），构建后为 out/app.js -->
+<script src="app.js"></script>
+</body>
+</html>

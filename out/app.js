@@ -1,0 +1,381 @@
+/* ===== js/core/state.js ===== */
+/* core/state.js — 全局状态、常量与工具函数（拼接后共享同一作用域） */
+const api = window.esdApi;
+const LV = ['#00d9ff','#ffd23f','#ff9f40','#ff6273'];
+const LVN = ['正常','一级','二级','三级'];
+let config = null;
+let collecting = false;
+let devices = [];        // 最新快照数组
+let selectedId = null;
+let chartData = {};      // deviceId -> [{t,v,grade}]
+const MAXPT = 60;
+let lastBeep = {};       // deviceId -> ts
+let chartHover=null;   // 悬停点：{x,y,index}，canvas 内部坐标
+
+function $(s){return document.querySelector(s)}
+function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
+function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (n>0?'+':'')+n.toFixed(1); }
+function fmtVolV(v){ if(v==null) return '--'; return (v*1000).toFixed(1); }
+function niceStep(raw){ if(!(raw>0))return 1; const e=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/e; return (n<=1?1:n<=2?2:n<=5?5:10)*e; }
+function hms(ts){ try{return new Date(ts).toTimeString().slice(0,8)}catch(e){return ''} }
+function pathName(p){try{return p.split(/[\\/]/).pop()}catch(e){return p}}
+function hint(msg,err){const h=$('#hint');h.textContent=msg;h.className='hintbar'+(err?' err':'');h.style.display='block';clearTimeout(h._t);h._t=setTimeout(()=>h.style.display='none',4000)}
+
+/* ===== js/features/config.js ===== */
+/* features/config.js — 配置渲染：链路、从站通道、阈值、保存 */
+function renderConfig(){
+  $('#gT1').value=config.globalLevels.level1;
+  $('#gT2').value=config.globalLevels.level2;
+  $('#gT3').value=config.globalLevels.level3;
+  const box=$('#linkList'); box.innerHTML='';
+  config.links.forEach((l,li)=>box.appendChild(linkBox(l,li)));
+}
+function linkBox(l,li){
+  const d=el('div','link-box');
+  const head=el('div','link-head');
+  head.innerHTML=`
+    <label class="muted">ID</label><input type="text" data-k="linkId" value="${l.linkId}" style="width:56px">
+    <label class="muted">IP</label><input type="text" data-k="host" value="${l.host}">
+    <label class="muted">端口</label><input type="number" data-k="port" value="${l.port}" style="width:70px">
+    <label class="muted">间隔ms</label><input type="number" data-k="interval" value="${l.interval}" style="width:66px">
+    <label class="muted">超时ms</label><input type="number" data-k="timeout" value="${l.timeout}" style="width:66px">
+    <label class="checkbox"><input type="checkbox" data-k="mock" ${l.mock?'checked':''}>模拟模式</label>
+    <button class="btn sm testBtn">测试连接</button>
+    <button class="btn sm rmLink">删除链路</button>`;
+  d.appendChild(head);
+  (l.slaves||[]).forEach((s,si)=>d.appendChild(slaveRow(l,li,s,si)));
+  const add=el('button','btn sm addSlave','＋ 添加从站通道');
+  d.appendChild(add);
+  // 事件
+  head.querySelector('.rmLink').onclick=()=>{config.links.splice(li,1);renderConfig()};
+  head.querySelector('.testBtn').onclick=()=>{syncLinkFromDom(d,l);api.testConnect(l.host,l.port,l.timeout);hint(`正在测试 ${l.host}:${l.port} …`)};
+  add.onclick=()=>{syncLinkFromDom(d,l);l.slaves.push({slave:(l.slaves.length?Math.max(...l.slaves.map(x=>x.slave)):0)+1,deviceId:l.linkId+'-'+((l.slaves.length)+1),label:'新通道',levels:null});renderConfig()};
+  d._link=l;
+  return d;
+}
+function slaveRow(l,li,s,si){
+  const hasLv=!!(s.levels);
+  const r=el('div','slave-row');
+  r.innerHTML=`
+    <label class="muted">从站</label><input type="number" class="lv-in" data-k="slave" value="${s.slave}" min="1" max="247">
+    <input type="text" class="nm" data-k="label" value="${s.label||''}" placeholder="点位名称">
+    <input type="text" data-k="deviceId" value="${s.deviceId||''}" placeholder="通道ID" style="width:96px">
+    <label class="checkbox"><input type="checkbox" class="indChk" ${hasLv?'checked':''}>独立阈值</label>
+    <span class="lvSet" style="${hasLv?'':'display:none'}">
+      <input type="number" class="lv-in" data-k="t1" value="${hasLv?s.levels.level1:config.globalLevels.level1}">
+      <input type="number" class="lv-in" data-k="t2" value="${hasLv?s.levels.level2:config.globalLevels.level2}">
+      <input type="number" class="lv-in" data-k="t3" value="${hasLv?s.levels.level3:config.globalLevels.level3}">
+    </span>
+    <button class="btn sm rmSlave">删</button>`;
+  r.querySelector('.indChk').onchange=e=>{r.querySelector('.lvSet').style.display=e.target.checked?'':'none'};
+  r.querySelector('.rmSlave').onclick=()=>{syncLinkFromDom(r.closest('.link-box'),l);l.slaves.splice(si,1);renderConfig()};
+  r._slave=s;
+  return r;
+}
+function syncLinkFromDom(container,l){
+  container.querySelectorAll('.link-head [data-k]').forEach(inp=>{
+    const k=inp.dataset.k;
+    if(k==='mock')l.mock=inp.checked;
+    else if(k==='port'||k==='interval'||k==='timeout')l[k]=parseInt(inp.value,10)||l[k];
+    else l[k]=inp.value;
+  });
+  const rows=container.querySelectorAll('.slave-row');
+  const newSlaves=[];
+  rows.forEach(r=>{
+    const g=(k)=>r.querySelector(`[data-k="${k}"]`);
+    const s={slave:parseInt(g('slave').value,10)||1,label:g('label').value,deviceId:g('deviceId').value};
+    if(r.querySelector('.indChk').checked){
+      s.levels={level1:+g('t1').value,level2:+g('t2').value,level3:+g('t3').value};
+    }
+    newSlaves.push(s);
+  });
+  l.slaves=newSlaves;
+}
+function collectConfig(){
+  const c=JSON.parse(JSON.stringify(config));
+  c.globalLevels={level1:+$('#gT1').value,level2:+$('#gT2').value,level3:+$('#gT3').value};
+  c.links=[];
+  document.querySelectorAll('.link-box').forEach(d=>{syncLinkFromDom(d,d._link);c.links.push(d._link)});
+  return c;
+}
+$('#addLink').onclick=()=>{config=collectConfig();config.links.push({linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:1000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
+$('#saveCfg').onclick=()=>{
+  config=collectConfig();
+  if(!config.links.length){return hint('至少配置一条链路',true)}
+  api.setConfig(config);
+  $('#cfgMsg').textContent='已保存'+(collecting?'（采集中已热重启链路）':'');
+  hint('配置已保存');
+};
+
+/* ===== js/features/table.js ===== */
+/* features/table.js — 总览表格与 KPI 指标 */
+function renderTable(){
+  const tb=$('#tbl tbody');
+  // 复用行，增量更新
+  const ids=devices.map(d=>d.deviceId);
+  if(tb.childElementCount!==ids.length || [...tb.children].some((tr,i)=>tr.dataset.id!==ids[i])){
+    tb.innerHTML='';
+    devices.forEach(d=>{
+      const tr=el('tr');tr.dataset.id=d.deviceId;
+      tr.innerHTML=`<td><span class="ellip" title="${d.deviceId}">${d.deviceId}</span></td><td>${d.label||''}</td>
+        <td class="tag-l">${d.host||''}:${d.port||''}</td><td>${d.slave||''}</td>
+        <td class="vol"></td><td class="st"></td><td class="tp"></td>
+        <td class="hm"></td><td class="rw"></td><td class="tm muted"></td>`;
+      tr.onclick=()=>selectDevice(d.deviceId);
+      tb.appendChild(tr);
+    });
+  }
+  devices.forEach((d,i)=>{
+    const tr=tb.children[i]; if(!tr)return;
+    const vol=tr.querySelector('.vol'), st=tr.querySelector('.st');
+    if(d.waiting||!d.online){vol.textContent='--';vol.style.color='var(--sub)';st.innerHTML='<span class="offline">离线</span>'}
+    else{
+      vol.textContent=fmtVol(d.value)+' V';
+      vol.style.color=d.grade>=1?LV[d.grade]:'var(--ink)';
+      st.innerHTML=`<span class="pill" style="background:${LV[d.grade]}">${LVN[d.grade]}</span>`;
+    }
+    tr.querySelector('.tp').textContent=d.temperature!=null?d.temperature:'-';
+    tr.querySelector('.hm').textContent=d.humidity!=null?d.humidity:'-';
+    tr.querySelector('.rw').textContent=d.raw!=null?d.raw:'-';
+    tr.querySelector('.tm').textContent=d.date?d.date.split(' ')[1]||d.date:'';
+    if(d.deviceId===selectedId)tr.classList.add('sel');else tr.classList.remove('sel');
+  });
+}
+function updateKpis(){
+  const on=devices.filter(d=>d.online&&!d.waiting);
+  const alarm=on.filter(d=>d.grade>=1);
+  let worst=0,wd=null;on.forEach(d=>{if(d.grade>worst){worst=d.grade;wd=d}});
+  $('#kTotal').textContent=devices.length;
+  $('#kOnline').textContent=on.length;
+  $('#kOffline').textContent=devices.length-on.length;
+  $('#kAlarm').textContent=alarm.length;
+  $('#kWorst').textContent=worst?LVN[worst]+'报警':'正常';
+  $('#kWorst').style.color=worst?LV[worst]:'var(--green)';
+  const lc=window._links||[];$('#linkOn').textContent=lc.filter(l=>l.connected).length+'/'+lc.length;
+}
+
+/* ===== js/features/buzzer.js ===== */
+/* features/buzzer.js — 分级蜂鸣与蜂鸣开关 */
+const AU={1:new Audio('audio/di.mp3'),2:new Audio('audio/didi.mp3'),3:new Audio('audio/dididi.mp3')};
+function beep(lv){try{const a=AU[lv];if(a){a.currentTime=0;a.play().catch(()=>{})}}catch(e){}}
+function syncBeepBtn(){const b=$('#beepBtn');if(!config)return;b.textContent=config.beep?'🔊 蜂鸣开':'🔇 蜂鸣关';b.classList.toggle('on',config.beep)}
+$('#beepBtn').onclick=()=>{config.beep=!config.beep;api.setBeep(config.beep);syncBeepBtn()};
+
+/* ===== js/features/gauge.js ===== */
+/* features/gauge.js — 点位选择 + 弧形仪表绘制 */
+function selectDevice(id){selectedId=id;renderTable();drawGauge();drawChart()}
+
+function drawGauge(){
+  const cv=$('#gauge'),ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  const d=devices.find(x=>x.deviceId===selectedId);
+  if(!selectedId||!d){$('#gVol').textContent='--';$('#gVol').style.color='var(--ink)';$('#gLevel').textContent='请选择下方通道';return}
+  const lv=config.globalLevels; const own=d.levels||lv;
+  const cx=W/2,cy=H-18,R=130,a0=Math.PI, a1=Math.PI*2;
+  // 量程 ±3000V 映射到 [a0,a1]；色带按阈值分区
+  const VMAX=3000;
+  const ang=v=>a0+(Math.max(-VMAX,Math.min(VMAX,v)+VMAX)/(2*VMAX))*(a1-a0);
+  // 分段填充
+  const segs=[[-VMAX,-own.level3,'#ff6273'],[-own.level3,-own.level2,'#ff9f40'],[-own.level2,-own.level1,'#ffd23f'],
+             [-own.level1,own.level1,'#00d9ff'],[own.level1,own.level2,'#ffd23f'],[own.level2,own.level3,'#ff9f40'],[own.level3,VMAX,'#ff6273']];
+  ctx.lineWidth=18;ctx.lineCap='butt';
+  segs.forEach(s=>{ctx.beginPath();ctx.strokeStyle=s[2];ctx.globalAlpha=.85;ctx.arc(cx,cy,R,ang(s[0]),ang(s[1]));ctx.stroke()});
+  ctx.globalAlpha=1;
+  // 阈值刻度
+  ctx.strokeStyle='#04121c';ctx.lineWidth=2;
+  [own.level1,own.level2,own.level3,-own.level1,-own.level2,-own.level3].forEach(v=>{ctx.beginPath();ctx.moveTo(cx+Math.cos(ang(v))*(R-9),cy+Math.sin(ang(v))*(R-9));ctx.lineTo(cx+Math.cos(ang(v))*(R+9),cy+Math.sin(ang(v))*(R+9));ctx.stroke()});
+  // 指针
+  const vV=d.value!=null?d.value*1000:0;const pa=ang(vV);
+  ctx.strokeStyle=d.online?(LV[d.grade]):'#556';ctx.lineWidth=4;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(pa)*(R-14),cy+Math.sin(pa)*(R-14));ctx.stroke();
+  ctx.fillStyle='#e8f1fb';ctx.beginPath();ctx.arc(cx,cy,6,0,7);ctx.fill();
+  // 文字
+  $('#gTitle').textContent=d.deviceId+' · '+(d.label||'');
+  $('#gTitle').title=d.deviceId+' · '+(d.label||'');
+  $('#gSub').textContent=(d.host||'')+':'+(d.port||'')+' 从站'+d.slave;
+  $('#gVol').textContent=fmtVol(d.value)+' V';
+  $('#gVol').style.color=d.grade>=1?LV[d.grade]:'var(--brand)';
+  $('#gLevel').innerHTML=d.online?`<span style="color:${LV[d.grade]}">${LVN[d.grade]}${d.grade?'报警':''}</span>`:'<span class="offline">通道离线</span>';
+  $('#gTemp').textContent=d.temperature!=null?d.temperature:'--';
+  $('#gHum').textContent=d.humidity!=null?d.humidity:'--';
+}
+
+/* ===== js/features/chart.js ===== */
+/* features/chart.js — 趋势曲线：XY 轴自适应 + 悬停提示 + canvas 尺寸同步 */
+
+/* 趋势曲线：XY 轴随数据自适应（仿 esd-desktop 的 yAxis.scale:true） */
+function drawChart(){
+  const cv=$('#chart'),ctx=cv.getContext('2d');const W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  const arr=chartData[selectedId]||[];
+  const dev=devices.find(x=>x.deviceId===selectedId)||{};
+  const lv=dev.levels||config.globalLevels;
+  const padL=52,padR=16,padT=16,padB=26;
+  const plotW=W-padL-padR, plotH=H-padT-padB, x0=padL, y0=padT;
+  $('#cRange').textContent='量程 自适应';
+
+  if(!selectedId||!arr.length){
+    ctx.fillStyle='#5f7691';ctx.font='13px sans-serif';ctx.fillText('暂无数据',W/2-30,H/2);
+    return;
+  }
+
+  // ---- Y 轴：按当前点位数据 min/max 自适应，留 15% 余量 ----
+  const vals=arr.map(p=>p.v*1000).filter(Number.isFinite);
+  let vmin=vals.length?Math.min(...vals):0, vmax=vals.length?Math.max(...vals):1;
+  let span=vmax-vmin;
+  if(span<1){const mid=(vmax+vmin)/2;vmin=mid-0.5;vmax=mid+0.5;span=1} // 恒定值给最小跨度，避免除零
+  const margin=span*0.15;vmin-=margin;vmax+=margin;
+  const yof=v=>y0+(vmax-v)/(vmax-vmin)*plotH;
+
+  // Y 轴刻度（取整齐步长）
+  const step=niceStep((vmax-vmin)/4);
+  ctx.font='10px sans-serif';ctx.textAlign='right';ctx.textBaseline='middle';
+  for(let g=Math.ceil(vmin/step)*step; g<=vmax+1e-9; g+=step){
+    const y=yof(g);
+    ctx.strokeStyle='#1e3047';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(W-padR,y);ctx.stroke();
+    ctx.fillStyle='#7f97b0';ctx.fillText(step<1?g.toFixed(1):g.toFixed(0),x0-6,y);
+  }
+  // 零线（在可视范围内时）
+  if(vmin<0&&vmax>0){const y=yof(0);ctx.strokeStyle='#2c4a6b';ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(W-padR,y);ctx.stroke()}
+  // 阈值线：仅落在可视范围内才绘制
+  [[lv.level1,'#ffd23f'],[lv.level2,'#ff9f40'],[lv.level3,'#ff6273']].forEach(t=>{
+    [t[0],-t[0]].forEach(v=>{ if(v>=vmin&&v<=vmax){
+      const y=yof(v);ctx.save();ctx.setLineDash([5,4]);ctx.globalAlpha=.75;ctx.strokeStyle=t[1];
+      ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(W-padR,y);ctx.stroke();ctx.restore();
+    }});
+  });
+
+  // ---- X 轴：按点序均分，底部标注实际时间 ----
+  const n=arr.length;
+  const xof=i=>x0+(n<=1?plotW/2:i/(n-1)*plotW);
+  ctx.textAlign='center';ctx.textBaseline='top';ctx.fillStyle='#7f97b0';
+  const labelCount=Math.min(6,n);
+  for(let k=0;k<labelCount;k++){
+    const i=labelCount===1?0:Math.round(k*(n-1)/(labelCount-1));
+    ctx.fillText(hms(arr[i].t),xof(i),y0+plotH+7);
+  }
+
+  // 曲线 + 数据点（按等级上色）
+  ctx.beginPath();ctx.moveTo(xof(0),yof(arr[0].v*1000));
+  arr.forEach((p,i)=>ctx.lineTo(xof(i),yof(p.v*1000)));
+  ctx.strokeStyle='#00d9ff';ctx.lineWidth=2;ctx.stroke();
+  arr.forEach((p,i)=>{ctx.fillStyle=LV[p.grade]||'#00d9ff';ctx.beginPath();ctx.arc(xof(i),yof(p.v*1000),3,0,7);ctx.fill()});
+
+  // ---- 悬停提示：十字准线 + 数值气泡 ----
+  if(chartHover && chartHover.index<n){
+    const i=chartHover.index, p=arr[i];
+    const hx=xof(i), hy=yof(p.v*1000);
+    ctx.save();
+    ctx.strokeStyle='rgba(0,217,255,.55)';ctx.lineWidth=1;ctx.setLineDash([4,4]);
+    ctx.beginPath();ctx.moveTo(hx,y0);ctx.lineTo(hx,y0+plotH);ctx.stroke();   // 竖准线
+    ctx.beginPath();ctx.moveTo(x0,hy);ctx.lineTo(W-padR,hy);ctx.stroke();     // 横准线
+    ctx.restore();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(hx,hy,4.5,0,7);ctx.fill();
+    // 气泡内容：时间 + 电压 + 等级
+    const val=(p.v*1000);
+    const line1=hms(p.t), line2=(val>0?'+':'')+val.toFixed(1)+' V';
+    const lvName=['正常','一级报警','二级报警','三级报警'][p.grade]||'';
+    ctx.font='11px sans-serif';
+    const w=Math.max(ctx.measureText(line1).width,ctx.measureText(line2).width,ctx.measureText(lvName).width)+20;
+    const h=54;
+    let bx=hx+12, by=hy-h-12;
+    if(bx+w>W-6) bx=hx-w-12;   // 右侧空间不足则翻到左边
+    if(by<y0) by=hy+12;        // 顶部空间不足则翻到下方
+    ctx.fillStyle='rgba(6,20,42,.96)';ctx.strokeStyle='#1d5b9e';ctx.lineWidth=1;
+    ctx.beginPath();ctx.roundRect?ctx.roundRect(bx,by,w,h,6):ctx.rect(bx,by,w,h);ctx.fill();ctx.stroke();
+    ctx.textAlign='left';ctx.textBaseline='top';
+    ctx.fillStyle='#7fa8d4';ctx.font='11px sans-serif';ctx.fillText(line1,bx+10,by+8);
+    ctx.fillStyle=LV[p.grade]||'#00d9ff';ctx.font='bold 15px sans-serif';ctx.fillText(line2,bx+10,by+23);
+    ctx.fillStyle='#7f97b0';ctx.font='10px sans-serif';ctx.fillText(lvName,bx+10,by+41);
+  }
+
+  $('#cRange').textContent=`自适应 ${vmin.toFixed(0)} ~ ${vmax.toFixed(0)} V`;
+}
+
+/* 趋势图 canvas 自适应卡片尺寸（消除留白） */
+function fitChart(){
+  const cv=$('#chart');
+  const r=cv.getBoundingClientRect();
+  // 视图隐藏时 rect 为 0，若据此把缓冲区设成 1x1 会破坏 canvas 固有宽高比，
+  // 导致切回后 flex 按 1:1 算出偏大高度（并被 ResizeObserver 固化）。隐藏时直接跳过。
+  if(r.width<2||r.height<2) return;
+  const dpr=window.devicePixelRatio||1;
+  const w=Math.max(1,Math.round(r.width*dpr)), h=Math.max(1,Math.round(r.height*dpr));
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  drawChart();
+}
+
+/* 趋势图鼠标悬停 */
+(function(){
+  const cv=$('#chart');
+  function locate(e){
+    const r=cv.getBoundingClientRect();
+    // CSS 显示尺寸 → canvas 内部像素坐标
+    const cx=(e.clientX-r.left)*(cv.width/r.width);
+    const cy=(e.clientY-r.top)*(cv.height/r.height);
+    const arr=chartData[selectedId]||[];
+    if(!arr.length||cx<52||cx>cv.width-16||cy<16||cy>cv.height-26){chartHover=null;return false}
+    const n=arr.length;
+    const idx=Math.round((cx-52)/(cv.width-52-16)*(n-1));
+    chartHover={x:cx,y:cy,index:Math.max(0,Math.min(n-1,idx))};
+    return true;
+  }
+  cv.addEventListener('mousemove',e=>{ if(locate(e)) drawChart(); });
+  cv.addEventListener('mouseleave',()=>{ if(chartHover){chartHover=null;drawChart()} });
+})();
+
+/* ===== js/features/data.js ===== */
+/* features/data.js — IPC 事件接线：数据到达、配置、采集状态、通知 */
+api.onData(d=>{
+  devices=d.devices; window._links=d.links;
+  // 首次有数据时默认选中第一个在线且已出数的点位，无需手动点选
+  if(!selectedId && devices.length){
+    const firstLive=devices.find(x=>x.online&&!x.waiting);
+    selectedId=(firstLive||devices[0]).deviceId;
+  }
+  d.devices.forEach(x=>{
+    if(x.online&&!x.waiting){
+      (chartData[x.deviceId]=chartData[x.deviceId]||[]).push({t:x.ts||Date.now(),v:x.value,grade:x.grade});
+      if(chartData[x.deviceId].length>MAXPT)chartData[x.deviceId].shift();
+      // 分级蜂鸣（等级变化时触发，升/降都响；降到 0 级正常态不响；节流1.2s，略大于采集周期）
+      if(config.beep&&x.gradeChanged&&x.grade>=1){
+        const nowT=Date.now();
+        if(!lastBeep[x.deviceId]||nowT-lastBeep[x.deviceId]>1200){lastBeep[x.deviceId]=nowT;beep(x.grade);}
+      }
+    }
+  });
+  renderTable();updateKpis();drawGauge();drawChart();
+});
+api.onConfig(c=>{config=c;renderConfig();syncBeepBtn()});
+api.onCollectState(s=>{collecting=s.collecting;$('#startBtn').style.display=collecting?'none':'';$('#stopBtn').style.display=collecting?'':'none';$('#collectDot').className='dot '+(collecting?'on':'off');$('#collectText').textContent=collecting?'采集中':'未采集';$('#csvChk').checked=s.saveCsv});
+api.onAppError(m=>hint(m,true));
+api.onNotice&&api.onNotice(n=>hint(n.msg, n.level==='warn'));
+api.onCsvInfo(d=>{$('#csvName').textContent=pathName(d.file)});
+api.onCsvDone(d=>{$('#csvName').textContent=pathName(d.file);$('#csvCount').textContent=d.count;hint(`采集结束，已保存 ${d.count} 条 → ${pathName(d.file)}`)});
+api.onTestResult(r=>{hint(`${r.host}:${r.port} ${r.ok?'✓ 连接成功':'✗ '+r.msg}`,!r.ok)});
+
+/* ===== js/features/tabs.js ===== */
+/* features/tabs.js — 标签页切换与采集控制按钮 */
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');$('#v-'+t.dataset.v).classList.add('active');
+  // 切回监控页后布局完成，重新同步 canvas 分辨率，避免高度漂移
+  if(t.dataset.v==='mon') requestAnimationFrame(()=>requestAnimationFrame(fitChart));
+});
+$('#startBtn').onclick=()=>{api.start({saveCsv:$('#csvChk').checked});hint('已开始采集')};
+$('#stopBtn').onclick=()=>api.stop();
+$('#floatBtn').onclick=()=>api.toggleFloat();
+
+/* ===== js/app.js ===== */
+/* app.js — 初始化入口：读取配置、建空表、同步 canvas 尺寸 */
+(async()=>{
+  config=await api.getConfig();
+  renderConfig();syncBeepBtn();
+  // 先按配置的通道建空表
+  devices=[];renderTable();
+  fitChart();
+})();
+window.addEventListener('resize',fitChart);
+if(window.ResizeObserver) new ResizeObserver(fitChart).observe(document.querySelector('.chart-card'));

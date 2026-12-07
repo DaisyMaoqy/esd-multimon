@@ -1,0 +1,16 @@
+  <div class="top">
+    <h1>多路静电传感器 <span class="b">实时监测</span></h1>
+    <span class="stat"><span class="dot" id="collectDot"></span><span id="collectText">未采集</span></span>
+    <span class="stat">链路 <b id="linkOn" style="color:var(--brand)">0/0</b></span>
+    <span class="sp"></span>
+    <label class="checkbox"><input type="checkbox" id="csvChk" checked>存CSV</label>
+    <button class="btn" id="beepBtn">🔊 蜂鸣开</button>
+    <button class="btn" id="floatBtn">悬浮球</button>
+    <button class="btn primary" id="startBtn">▶ 开始采集</button>
+    <button class="btn danger stop" id="stopBtn" style="display:none"><span class="sq"></span>停止</button>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-v="mon">实时监控</div>
+    <div class="tab" data-v="cfg">串口服务器配置</div>
+  </div>

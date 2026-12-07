@@ -1,0 +1,37 @@
+  <!-- 监控视图 -->
+  <div class="view active" id="v-mon">
+    <div class="kpi-row">
+      <div class="kpi"><span class="lbl">通道总数</span><b id="kTotal">0</b></div>
+      <div class="kpi"><span class="lbl">在线</span><b id="kOnline" style="color:var(--green)">0</b></div>
+      <div class="kpi"><span class="lbl">离线</span><b id="kOffline" style="color:var(--sub)">0</b></div>
+      <div class="kpi warn"><span class="lbl">报警中</span><b id="kAlarm">0</b></div>
+      <div class="kpi alarm"><span class="lbl">最高等级</span><b id="kWorst">—</b></div>
+    </div>
+    <div class="tbl-wrap">
+      <table class="grid" id="tbl">
+        <thead><tr>
+          <th>通道</th><th>点位名称</th><th>串口服务器</th><th>从站</th>
+          <th>静电压</th><th>状态</th><th>温度</th><th>湿度</th><th>原始值</th><th>更新时间</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div style="height:14px"></div>
+    <div class="detail-wrap">
+      <div class="gauge-card">
+        <div class="card-h"><span id="gTitle">单路详情</span><span class="muted" id="gSub"></span></div>
+        <canvas id="gauge" width="328" height="200"></canvas>
+        <div class="big-num" id="gVol">--</div>
+        <div class="sub2" id="gLevel">请选择下方通道查看</div>
+        <div class="mini-row">
+          <div class="mini"><b id="gTemp">--</b><span>温度 ℃</span></div>
+          <div class="mini"><b id="gHum">--</b><span>湿度 %</span></div>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="card-h"><span>实时趋势（最近60点 · XY轴自适应）</span><span class="muted" id="cRange"></span></div>
+        <canvas id="chart" width="760" height="272"></canvas>
+      </div>
+    </div>
+  </div>
