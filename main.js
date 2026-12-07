@@ -324,11 +324,15 @@ function createFloatWin() {
 }
 function pushFloat(devicesArr, linksArr) {
   if (!floatWin || floatWin.isDestroyed()) return;
-  const online = devicesArr.filter(d => d.online && !d.waiting);
+  const online = devicesArr.filter(d => d.online && !d.waiting && Number.isFinite(d.value));
   let worst = 0, worstDev = null, alarm = 0;
   for (const d of online) {
     if (d.grade > worst) { worst = d.grade; worstDev = d; }
     if (d.grade >= 1) alarm++;
+  }
+  // 全部正常时 worstDev 为空；退而选中电压绝对值最大的在线通道，保证悬浮球始终显示实际电压
+  if (!worstDev && online.length) {
+    worstDev = online.reduce((a, b) => Math.abs(b.value) > Math.abs(a.value) ? b : a);
   }
   floatWin.webContents.send('float-multi', {
     total: devicesArr.length,

@@ -185,7 +185,7 @@ let lastBeep = {};       // deviceId -> ts
 function $(s){return document.querySelector(s)}
 function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
 
-function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (v>0?'+':'')+v.toFixed(3); }
+function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (n>0?'+':'')+n.toFixed(1); }
 function fmtVolV(v){ if(v==null) return '--'; return (v*1000).toFixed(1); }
 
 /* ---------- 配置渲染 ---------- */
@@ -295,7 +295,7 @@ function renderTable(){
     const vol=tr.querySelector('.vol'), st=tr.querySelector('.st');
     if(d.waiting||!d.online){vol.textContent='--';vol.style.color='var(--sub)';st.innerHTML='<span class="offline">离线</span>'}
     else{
-      vol.textContent=fmtVol(d.value)+' kV';
+      vol.textContent=fmtVol(d.value)+' V';
       vol.style.color=d.grade>=1?LV[d.grade]:'var(--ink)';
       st.innerHTML=`<span class="pill" style="background:${LV[d.grade]}">${LVN[d.grade]}</span>`;
     }
@@ -382,7 +382,7 @@ function drawGauge(){
   // 文字
   $('#gTitle').textContent=d.deviceId+' · '+(d.label||'');
   $('#gSub').textContent=(d.host||'')+':'+(d.port||'')+' 从站'+d.slave;
-  $('#gVol').textContent=fmtVol(d.value)+' kV';
+  $('#gVol').textContent=fmtVol(d.value)+' V';
   $('#gVol').style.color=d.grade>=1?LV[d.grade]:'var(--brand)';
   $('#gLevel').innerHTML=d.online?`<span style="color:${LV[d.grade]}">${LVN[d.grade]}${d.grade?'报警':''}</span>`:'<span class="offline">通道离线</span>';
   $('#gTemp').textContent=d.temperature!=null?d.temperature:'--';

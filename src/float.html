@@ -57,7 +57,7 @@ api.onMulti(d=>{
   const lv=d.worstLevel;
   document.getElementById('wLv').textContent = d.total? LVN[lv] : '待采集';
   document.getElementById('wLv').style.color = LVC[lv];
-  document.getElementById('wV').textContent = d.worstValue!=null? ((d.worstValue>0?'+':'')+d.worstValue.toFixed(3)+' kV') : '--';
+  document.getElementById('wV').textContent = d.worstValue!=null? ((d.worstValue*1000>0?'+':'')+(d.worstValue*1000).toFixed(1)+' V') : '--';
   document.getElementById('wV').style.color = LVC[lv];
   document.getElementById('wNm').textContent = d.worstLabel||'';
   document.getElementById('worstBox').style.borderColor = lv>=1? LVC[lv] : '#1c3450';
