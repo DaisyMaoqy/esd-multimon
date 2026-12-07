@@ -13,7 +13,8 @@
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-  body{width:1200px;margin:0 auto;font-size:14px}
+  body{width:1200px;margin:0 auto;font-size:14px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  .top,.tabs,.footbar{flex:none}
   .top{display:flex;align-items:center;gap:14px;padding:14px 20px;background:linear-gradient(90deg,#10263c,#0d1a29);border-bottom:1px solid var(--line)}
   .top h1{font-size:19px;font-weight:700;letter-spacing:.5px}
   .top h1 .b{color:var(--brand)}
@@ -34,27 +35,36 @@
   .tabs{display:flex;gap:2px;padding:0 20px;background:var(--panel2);border-bottom:1px solid var(--line)}
   .tab{padding:10px 18px;cursor:pointer;color:var(--sub);font-size:13.5px;border-bottom:2px solid transparent}
   .tab.active{color:var(--brand);border-bottom-color:var(--brand)}
-  .view{display:none;padding:16px 20px}
+  .view{display:none;padding:16px 20px;flex:1;min-height:0;overflow-y:auto}
   .view.active{display:block}
+  /* 配置页：页面固定，仅链路列表滚动 */
+  #v-cfg.active{display:flex;flex-direction:column;overflow:hidden}
+  #v-cfg .cfg-sec{flex:none}
+  #v-cfg .cfg-sec.link-sec{flex:1;min-height:0;display:flex;flex-direction:column}
+  #linkList{flex:1;min-height:0;overflow-y:auto;padding-right:4px}
   .kpi-row{display:flex;gap:12px;margin-bottom:14px}
   .kpi{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
   .kpi b{display:block;font-size:26px;margin-top:4px}
   .kpi .lbl{font-size:12px;color:var(--sub)}
   .kpi.alarm b{color:var(--red)}
   .kpi.warn b{color:var(--amber)}
-  table.grid{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px}
+  .tbl-wrap{max-height:232px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  table.grid{width:100%;border-collapse:collapse;background:var(--panel);font-size:13px}
   table.grid th{background:#0f2438;color:var(--sub);font-weight:600;text-align:left;padding:9px 10px;font-size:12px;position:sticky;top:0}
   table.grid td{padding:8px 10px;border-top:1px solid var(--line)}
   table.grid tbody tr{cursor:pointer;transition:.1s}
   table.grid tbody tr:hover{background:#15293d}
   table.grid tbody tr.sel{background:#123049;box-shadow:inset 3px 0 0 var(--brand)}
+  .ellip{display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #gTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
   .vol{font-variant-numeric:tabular-nums;font-weight:700;font-size:15px}
   .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;color:#04121c}
   .offline{color:#7b8a9a;font-style:italic}
   .tag-l{color:var(--sub);font-size:11px}
-  .detail-wrap{display:flex;gap:16px}
+  .detail-wrap{display:flex;gap:16px;align-items:stretch}
   .gauge-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;width:360px;flex:none}
-  .chart-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;flex:1;min-width:0}
+  .chart-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;flex:1;min-width:0;display:flex;flex-direction:column}
+  #chart{cursor:crosshair;width:100%;flex:1;min-height:272px;display:block}
   .card-h{font-size:13px;color:var(--sub);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
   .big-num{font-size:40px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
   .sub2{text-align:center;color:var(--sub);font-size:12px;margin-top:2px}
@@ -111,13 +121,15 @@
       <div class="kpi warn"><span class="lbl">报警中</span><b id="kAlarm">0</b></div>
       <div class="kpi alarm"><span class="lbl">最高等级</span><b id="kWorst">—</b></div>
     </div>
-    <table class="grid" id="tbl">
-      <thead><tr>
-        <th>通道</th><th>点位名称</th><th>串口服务器</th><th>从站</th>
-        <th>静电压</th><th>状态</th><th>温度</th><th>湿度</th><th>原始值</th><th>更新时间</th>
-      </tr></thead>
-      <tbody></tbody>
-    </table>
+    <div class="tbl-wrap">
+      <table class="grid" id="tbl">
+        <thead><tr>
+          <th>通道</th><th>点位名称</th><th>串口服务器</th><th>从站</th>
+          <th>静电压</th><th>状态</th><th>温度</th><th>湿度</th><th>原始值</th><th>更新时间</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
 
     <div style="height:14px"></div>
     <div class="detail-wrap">
@@ -129,7 +141,6 @@
         <div class="mini-row">
           <div class="mini"><b id="gTemp">--</b><span>温度 ℃</span></div>
           <div class="mini"><b id="gHum">--</b><span>湿度 %</span></div>
-          <div class="mini"><b id="gRaw">--</b><span>原始值</span></div>
         </div>
       </div>
       <div class="chart-card">
@@ -149,10 +160,10 @@
       <div class="field muted">量程 ±3000V，需满足 一级&lt;二级&lt;三级</div>
     </div>
 
-    <div class="cfg-sec">
+    <div class="cfg-sec link-sec">
       <h3>串口服务器链路 <button class="btn sm" id="addLink">＋ 添加链路</button></h3>
       <div id="linkList"></div>
-      <div class="muted">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。</div>
+      <div class="muted" style="flex:none;margin-top:8px">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。</div>
     </div>
 
     <div class="cfg-sec" style="display:flex;gap:12px;align-items:center">
@@ -285,7 +296,7 @@ function renderTable(){
     tb.innerHTML='';
     devices.forEach(d=>{
       const tr=el('tr');tr.dataset.id=d.deviceId;
-      tr.innerHTML=`<td>${d.deviceId}</td><td>${d.label||''}</td>
+      tr.innerHTML=`<td><span class="ellip" title="${d.deviceId}">${d.deviceId}</span></td><td>${d.label||''}</td>
         <td class="tag-l">${d.host||''}:${d.port||''}</td><td>${d.slave||''}</td>
         <td class="vol"></td><td class="st"></td><td class="tp"></td>
         <td class="hm"></td><td class="rw"></td><td class="tm muted"></td>`;
@@ -389,13 +400,13 @@ function drawGauge(){
   ctx.fillStyle='#e8f1fb';ctx.beginPath();ctx.arc(cx,cy,6,0,7);ctx.fill();
   // 文字
   $('#gTitle').textContent=d.deviceId+' · '+(d.label||'');
+  $('#gTitle').title=d.deviceId+' · '+(d.label||'');
   $('#gSub').textContent=(d.host||'')+':'+(d.port||'')+' 从站'+d.slave;
   $('#gVol').textContent=fmtVol(d.value)+' V';
   $('#gVol').style.color=d.grade>=1?LV[d.grade]:'var(--brand)';
   $('#gLevel').innerHTML=d.online?`<span style="color:${LV[d.grade]}">${LVN[d.grade]}${d.grade?'报警':''}</span>`:'<span class="offline">通道离线</span>';
   $('#gTemp').textContent=d.temperature!=null?d.temperature:'--';
   $('#gHum').textContent=d.humidity!=null?d.humidity:'--';
-  $('#gRaw').textContent=d.raw!=null?d.raw:'--';
 }
 
 /* ---------- 趋势曲线：XY 轴随数据自适应（仿 esd-desktop 的 yAxis.scale:true） ---------- */
