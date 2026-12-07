@@ -4,8 +4,10 @@
   "description": "多路静电传感器实时监测工具（经串口服务器 Modbus-RTU over TCP，多链路多从站并发轮询）",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win"
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win"
   },
   "author": "中科飞龙",
   "license": "UNLICENSED",

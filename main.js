@@ -306,7 +306,7 @@ function createFloatWin() {
                       contextIsolation: true, nodeIntegration: false, sandbox: false }
   });
   floatWin.setAlwaysOnTop(true, 'screen-saver');
-  floatWin.loadFile(path.join(__dirname, 'src', 'float.html'));
+  floatWin.loadFile(path.join(__dirname, 'out', 'float.html'));
   floatWin.webContents.setZoomFactor(floatZoom);
   floatWin.setContentSize(floatDipW, floatDipH);
   floatWin.webContents.on('did-finish-load', () => {
@@ -362,7 +362,7 @@ function createWindow() {
   win.setContentSize(dipW, dipH);
   win.removeMenu();   // 隐藏 Windows 默认菜单栏（File/Edit/View…），界面不需要
   win.webContents.setZoomFactor(zoom);
-  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.loadFile(path.join(__dirname, 'out', 'index.html'));
   win.webContents.on('did-finish-load', () => {
     if (win && !win.isDestroyed()) {
       win.webContents.setZoomFactor(zoom);
