@@ -19,6 +19,14 @@ function fmtVolV(v){ if(v==null) return '--'; return (v*1000).toFixed(1); }
 function niceStep(raw){ if(!(raw>0))return 1; const e=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/e; return (n<=1?1:n<=2?2:n<=5?5:10)*e; }
 function hms(ts){ try{return new Date(ts).toTimeString().slice(0,8)}catch(e){return ''} }
 function pathName(p){try{return p.split(/[\\/]/).pop()}catch(e){return p}}
+// 选中的点位若已不在最新快照中（如保存配置后链路重启），自动回落到第一个在线点位
+function ensureSelection(){
+  if(!devices.length){selectedId=null;chartHover=null;return}
+  if(devices.some(x=>x.deviceId===selectedId))return;
+  const firstLive=devices.find(x=>x.online&&!x.waiting);
+  selectedId=(firstLive||devices[0]).deviceId;
+  chartHover=null;
+}
 function hint(msg,err){const h=$('#hint');h.textContent=msg;h.className='hintbar'+(err?' err':'');h.style.display='block';clearTimeout(h._t);h._t=setTimeout(()=>h.style.display='none',4000)}
 
 /* ===== js/features/config.js ===== */
@@ -169,7 +177,13 @@ function drawGauge(){
   const cv=$('#gauge'),ctx=cv.getContext('2d');
   const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
   const d=devices.find(x=>x.deviceId===selectedId);
-  if(!selectedId||!d){$('#gVol').textContent='--';$('#gVol').style.color='var(--ink)';$('#gLevel').textContent='请选择下方通道';return}
+  if(!selectedId||!d){
+    $('#gTitle').textContent='单路详情';$('#gSub').textContent='';
+    $('#gVol').textContent='--';$('#gVol').style.color='var(--ink)';
+    $('#gLevel').textContent='请点击上方列表选择点位';
+    $('#gTemp').textContent='--';$('#gHum').textContent='--';
+    return;
+  }
   const lv=config.globalLevels; const own=d.levels||lv;
   const cx=W/2,cy=H-18,R=130,a0=Math.PI, a1=Math.PI*2;
   // 量程 ±3000V 映射到 [a0,a1]；色带按阈值分区
@@ -329,11 +343,8 @@ function fitChart(){
 /* features/data.js — IPC 事件接线：数据到达、配置、采集状态、通知 */
 api.onData(d=>{
   devices=d.devices; window._links=d.links;
-  // 首次有数据时默认选中第一个在线且已出数的点位，无需手动点选
-  if(!selectedId && devices.length){
-    const firstLive=devices.find(x=>x.online&&!x.waiting);
-    selectedId=(firstLive||devices[0]).deviceId;
-  }
+  // 首次有数据、或保存配置后原选中点位已不存在时，自动选中第一个在线点位
+  ensureSelection();
   d.devices.forEach(x=>{
     if(x.online&&!x.waiting){
       (chartData[x.deviceId]=chartData[x.deviceId]||[]).push({t:x.ts||Date.now(),v:x.value,grade:x.grade});
@@ -347,7 +358,7 @@ api.onData(d=>{
   });
   renderTable();updateKpis();drawGauge();drawChart();
 });
-api.onConfig(c=>{config=c;renderConfig();syncBeepBtn()});
+api.onConfig(c=>{config=c;renderConfig();syncBeepBtn();ensureSelection();drawGauge();drawChart()});
 api.onCollectState(s=>{collecting=s.collecting;$('#startBtn').style.display=collecting?'none':'';$('#stopBtn').style.display=collecting?'':'none';$('#collectDot').className='dot '+(collecting?'on':'off');$('#collectText').textContent=collecting?'采集中':'未采集';$('#csvChk').checked=s.saveCsv});
 api.onAppError(m=>hint(m,true));
 api.onNotice&&api.onNotice(n=>hint(n.msg, n.level==='warn'));

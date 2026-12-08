@@ -18,4 +18,12 @@ function fmtVolV(v){ if(v==null) return '--'; return (v*1000).toFixed(1); }
 function niceStep(raw){ if(!(raw>0))return 1; const e=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/e; return (n<=1?1:n<=2?2:n<=5?5:10)*e; }
 function hms(ts){ try{return new Date(ts).toTimeString().slice(0,8)}catch(e){return ''} }
 function pathName(p){try{return p.split(/[\\/]/).pop()}catch(e){return p}}
+// 选中的点位若已不在最新快照中（如保存配置后链路重启），自动回落到第一个在线点位
+function ensureSelection(){
+  if(!devices.length){selectedId=null;chartHover=null;return}
+  if(devices.some(x=>x.deviceId===selectedId))return;
+  const firstLive=devices.find(x=>x.online&&!x.waiting);
+  selectedId=(firstLive||devices[0]).deviceId;
+  chartHover=null;
+}
 function hint(msg,err){const h=$('#hint');h.textContent=msg;h.className='hintbar'+(err?' err':'');h.style.display='block';clearTimeout(h._t);h._t=setTimeout(()=>h.style.display='none',4000)}

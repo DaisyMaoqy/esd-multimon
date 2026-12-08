@@ -5,7 +5,13 @@ function drawGauge(){
   const cv=$('#gauge'),ctx=cv.getContext('2d');
   const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
   const d=devices.find(x=>x.deviceId===selectedId);
-  if(!selectedId||!d){$('#gVol').textContent='--';$('#gVol').style.color='var(--ink)';$('#gLevel').textContent='请选择下方通道';return}
+  if(!selectedId||!d){
+    $('#gTitle').textContent='单路详情';$('#gSub').textContent='';
+    $('#gVol').textContent='--';$('#gVol').style.color='var(--ink)';
+    $('#gLevel').textContent='请点击上方列表选择点位';
+    $('#gTemp').textContent='--';$('#gHum').textContent='--';
+    return;
+  }
   const lv=config.globalLevels; const own=d.levels||lv;
   const cx=W/2,cy=H-18,R=130,a0=Math.PI, a1=Math.PI*2;
   // 量程 ±3000V 映射到 [a0,a1]；色带按阈值分区

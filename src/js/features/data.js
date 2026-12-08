@@ -1,11 +1,8 @@
 /* features/data.js — IPC 事件接线：数据到达、配置、采集状态、通知 */
 api.onData(d=>{
   devices=d.devices; window._links=d.links;
-  // 首次有数据时默认选中第一个在线且已出数的点位，无需手动点选
-  if(!selectedId && devices.length){
-    const firstLive=devices.find(x=>x.online&&!x.waiting);
-    selectedId=(firstLive||devices[0]).deviceId;
-  }
+  // 首次有数据、或保存配置后原选中点位已不存在时，自动选中第一个在线点位
+  ensureSelection();
   d.devices.forEach(x=>{
     if(x.online&&!x.waiting){
       (chartData[x.deviceId]=chartData[x.deviceId]||[]).push({t:x.ts||Date.now(),v:x.value,grade:x.grade});
@@ -19,7 +16,7 @@ api.onData(d=>{
   });
   renderTable();updateKpis();drawGauge();drawChart();
 });
-api.onConfig(c=>{config=c;renderConfig();syncBeepBtn()});
+api.onConfig(c=>{config=c;renderConfig();syncBeepBtn();ensureSelection();drawGauge();drawChart()});
 api.onCollectState(s=>{collecting=s.collecting;$('#startBtn').style.display=collecting?'none':'';$('#stopBtn').style.display=collecting?'':'none';$('#collectDot').className='dot '+(collecting?'on':'off');$('#collectText').textContent=collecting?'采集中':'未采集';$('#csvChk').checked=s.saveCsv});
 api.onAppError(m=>hint(m,true));
 api.onNotice&&api.onNotice(n=>hint(n.msg, n.level==='warn'));
