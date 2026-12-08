@@ -1,4 +1,104 @@
-/* features/config.js — 配置渲染：链路、从站通道、阈值、保存 */
+/* features/config.js — 配置渲染：链路、从站通道、阈值、校验、保存 */
+/* ---- 配置校验（参考 esd-screen-monitor）---- */
+function cfgFieldLabel(el){ return el.dataset.field || '该字段'; }
+function cfgValidationMessage(el){
+  if(el.disabled) return '';
+  const name=cfgFieldLabel(el), v=String(el.value).trim();
+  if(el.dataset.required==='true' && !v) return name+'不能为空';
+  if(!v) return '';
+  const maxLen=parseInt(el.getAttribute('maxlength'),10);
+  if(maxLen>0 && Array.from(v).length>maxLen) return name+'最长'+maxLen+'个字符';
+  const digits=parseInt(el.dataset.digits,10);
+  if(digits>0 && !/^\d+$/.test(v)) return name+'只能输入整数数字';
+  if(el.type==='number'){
+    const n=Number(v);
+    if(!Number.isFinite(n)) return name+'不是有效数字';
+    if(el.min!=='' && n<Number(el.min)) return name+'不能小于'+el.min;
+    if(el.max!=='' && n>Number(el.max)) return name+'不能大于'+el.max;
+  }
+  // IPv4 必须四段 0–255；含 ':' 的按 IPv6 处理（只查长度，由 maxlength 约束）
+  if(el.dataset.ip==='true' && !v.includes(':') && !/^(\d{1,3}\.){3}\d{1,3}$/.test(v))
+    return name+'格式不正确，应形如 192.168.1.233';
+  if(el.dataset.ip==='true' && /^(\d{1,3}\.){3}\d{1,3}$/.test(v) && v.split('.').some(x=>+x>255))
+    return name+'格式不正确，每段应为 0–255';
+  return '';
+}
+function validateCfgField(el, notify){
+  if(el.disabled) return true;
+  const msg=cfgValidationMessage(el);
+  if(msg){ el.classList.add('cfg-invalid'); if(notify) hint(msg,true); return false; }
+  el.classList.remove('cfg-invalid');
+  return true;
+}
+// 同一 IP 下已占用的端口（以界面当前填写值为准，包含未保存的修改）
+function usedPortsForHost(host, excludeBox){
+  const used=[];
+  document.querySelectorAll('#linkList .link-box').forEach(box=>{
+    if(box===excludeBox) return;
+    const h=box.querySelector('[data-k="host"]'), p=box.querySelector('[data-k="port"]');
+    if(h && p && h.value.trim()===host) used.push(parseInt(p.value,10));
+  });
+  return used.filter(n=>Number.isFinite(n)&&n>0);
+}
+function nextPortForHost(host, excludeBox){
+  const used=usedPortsForHost(host,excludeBox);
+  let port=used.length?Math.max(...used)+1:4001;
+  if(port>65535) port=4001;
+  while(used.includes(port)&&port<65535) port++;
+  return port;
+}
+function validateConfigForm(){
+  const fields=[...document.querySelectorAll('#v-cfg input[data-field]:not(:disabled)')];
+  for(const el of fields){
+    if(!validateCfgField(el,true)){ el.focus(); return false; }
+  }
+  // 同一 IP 下端口不能重复
+  const used=new Map();
+  for(const box of document.querySelectorAll('#linkList .link-box')){
+    const hostEl=box.querySelector('[data-k="host"]'), portEl=box.querySelector('[data-k="port"]');
+    if(!hostEl||!portEl) continue;
+    const host=hostEl.value.trim(), port=parseInt(portEl.value,10);
+    if(!host||!Number.isFinite(port)) continue;
+    const key=host+':'+port;
+    if(used.has(key)){
+      const msg='同一个 IP 下端口不能重复：'+key+' 已被 '+used.get(key)+' 使用';
+      portEl.classList.add('cfg-invalid'); portEl.focus(); hint(msg,true); return false;
+    }
+    used.set(key,box.querySelector('[data-k="linkId"]').value||'另一链路');
+  }
+  // 阈值递增：全局 + 每个勾选了独立阈值的从站
+  const groups=[{name:'全局阈值',t1:$('#gT1'),t2:$('#gT2'),t3:$('#gT3')}];
+  document.querySelectorAll('#linkList .slave-row').forEach((row,i)=>{
+    const chk=row.querySelector('.indChk');
+    if(chk&&chk.checked){
+      const g=k=>row.querySelector(`[data-k="${k}"]`);
+      groups.push({name:`第${i+1}行独立阈值`,t1:g('t1'),t2:g('t2'),t3:g('t3')});
+    }
+  });
+  for(const g of groups){
+    if(!(Number(g.t1.value)<Number(g.t2.value) && Number(g.t2.value)<Number(g.t3.value))){
+      const msg=g.name+'必须满足：一级 < 二级 < 三级';
+      [g.t1,g.t2,g.t3].forEach(x=>x.classList.add('cfg-invalid'));
+      g.t1.focus(); hint(msg,true); return false;
+    }
+  }
+  return true;
+}
+// 输入时：超长截断、位数截断、清红框；失焦时校验并提示
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(!el.matches||!el.matches('#v-cfg input[data-field]')) return;
+  el.classList.remove('cfg-invalid');
+  const maxLen=parseInt(el.getAttribute('maxlength'),10);
+  if(maxLen>0 && el.type!=='number' && Array.from(el.value).length>maxLen)
+    el.value=Array.from(el.value).slice(0,maxLen).join('');
+  const digits=parseInt(el.dataset.digits,10);
+  if(digits>0) el.value=el.value.replace(/\D/g,'').slice(0,digits);
+});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.matches&&el.matches('#v-cfg input[data-field]')) validateCfgField(el,true);
+});
 function renderConfig(){
   $('#gT1').value=config.globalLevels.level1;
   $('#gT2').value=config.globalLevels.level2;
@@ -15,11 +115,11 @@ function linkBox(l,li){
   const d=el('div','link-box');
   const head=el('div','link-head');
   head.innerHTML=`
-    <label class="muted">ID</label><input type="text" data-k="linkId" value="${l.linkId}" style="width:56px">
-    <label class="muted">IP</label><input type="text" data-k="host" value="${l.host}">
-    <label class="muted">端口</label><input type="number" data-k="port" value="${l.port}" style="width:70px">
-    <label class="muted">间隔ms</label><input type="number" data-k="interval" value="${l.interval}" style="width:66px">
-    <label class="muted">超时ms</label><input type="number" data-k="timeout" value="${l.timeout}" style="width:66px">
+    <label class="muted">ID</label><input type="text" data-k="linkId" data-field="${l.linkId||''} ID" data-required="true" maxlength="32" value="${l.linkId}" style="width:56px">
+    <label class="muted">IP</label><input type="text" data-k="host" data-field="${l.linkId||''} IP地址" data-required="true" data-ip="true" maxlength="45" value="${l.host}" placeholder="192.168.1.233">
+    <label class="muted">端口</label><input type="number" data-k="port" data-field="${l.linkId||''} 端口" data-required="true" data-digits="5" min="1" max="65535" value="${l.port}" style="width:70px">
+    <label class="muted">间隔ms</label><input type="number" data-k="interval" data-field="${l.linkId||''} 采集间隔" data-required="true" data-digits="6" min="200" max="600000" value="${l.interval}" style="width:66px">
+    <label class="muted">超时ms</label><input type="number" data-k="timeout" data-field="${l.linkId||''} 超时时间" data-required="true" data-digits="5" min="2000" max="60000" value="${l.timeout}" style="width:66px">
     <label class="checkbox"><input type="checkbox" data-k="mock" ${l.mock?'checked':''}>模拟模式</label>
     <button class="btn sm testBtn">测试连接</button>
     <button class="btn sm rmLink">删除链路</button>`;
@@ -37,18 +137,24 @@ function linkBox(l,li){
 function slaveRow(l,li,s,si){
   const hasLv=!!(s.levels);
   const r=el('div','slave-row');
+  const tag=l.linkId+'-'+(si+1);
   r.innerHTML=`
-    <label class="muted">从站</label><input type="number" class="lv-in" data-k="slave" value="${s.slave}" min="1" max="247">
-    <input type="text" class="nm" data-k="label" value="${s.label||''}" placeholder="点位名称">
-    <input type="text" data-k="deviceId" value="${s.deviceId||''}" placeholder="通道ID" style="width:96px">
+    <label class="muted">从站</label><input type="number" class="lv-in" data-k="slave" data-field="${tag} 从站地址" data-required="true" data-digits="3" min="1" max="247" value="${s.slave}">
+    <input type="text" class="nm" data-k="label" data-field="${tag} 点位名称" data-required="true" maxlength="64" value="${s.label||''}" placeholder="点位名称">
+    <input type="text" data-k="deviceId" data-field="${tag} 通道ID" data-required="true" value="${s.deviceId||''}" placeholder="通道ID" style="width:96px">
     <label class="checkbox"><input type="checkbox" class="indChk" ${hasLv?'checked':''}>独立阈值</label>
     <span class="lvSet" style="${hasLv?'':'display:none'}">
-      <input type="number" class="lv-in" data-k="t1" value="${hasLv?s.levels.level1:config.globalLevels.level1}">
-      <input type="number" class="lv-in" data-k="t2" value="${hasLv?s.levels.level2:config.globalLevels.level2}">
-      <input type="number" class="lv-in" data-k="t3" value="${hasLv?s.levels.level3:config.globalLevels.level3}">
+      <input type="number" class="lv-in" data-k="t1" data-field="${tag} 一级阈值" data-required="true" data-digits="4" min="1" max="3000" value="${hasLv?s.levels.level1:config.globalLevels.level1}">
+      <input type="number" class="lv-in" data-k="t2" data-field="${tag} 二级阈值" data-required="true" data-digits="4" min="1" max="3000" value="${hasLv?s.levels.level2:config.globalLevels.level2}">
+      <input type="number" class="lv-in" data-k="t3" data-field="${tag} 三级阈值" data-required="true" data-digits="4" min="1" max="3000" value="${hasLv?s.levels.level3:config.globalLevels.level3}">
     </span>
     <button class="btn sm rmSlave">删</button>`;
-  r.querySelector('.indChk').onchange=e=>{r.querySelector('.lvSet').style.display=e.target.checked?'':'none'};
+  r.querySelector('.indChk').onchange=e=>{
+    const on=e.target.checked;
+    const box=r.querySelector('.lvSet'); box.style.display=on?'':'none';
+    box.querySelectorAll('input').forEach(i=>i.disabled=!on);
+  };
+  if(!hasLv) r.querySelectorAll('.lvSet input').forEach(i=>i.disabled=true);
   r.querySelector('.rmSlave').onclick=()=>{syncLinkFromDom(r.closest('.link-box'),l);l.slaves.splice(si,1);renderConfig()};
   r._slave=s;
   return r;
@@ -81,8 +187,26 @@ function collectConfig(){
   c.links.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   return c;
 }
-$('#addLink').onclick=()=>{config=collectConfig();config.links.push({createdAt:Date.now(),linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:2000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
+$('#addLink').onclick=()=>{
+  // 最新链路（列表顶部）未填完整时禁止新增，避免出现半截配置
+  const first=$('#linkList .link-box');
+  if(first){
+    const rows=[...first.querySelectorAll('.slave-row')];
+    if(!rows.length){hint('最新链路还没有从站通道，请先添加并填写点位信息',true);return}
+    for(const row of rows){
+      const need=[{n:'从站地址',e:row.querySelector('[data-k="slave"]')},{n:'点位名称',e:row.querySelector('[data-k="label"]')},{n:'通道ID',e:row.querySelector('[data-k="deviceId"]')}];
+      const bad=need.find(x=>!x.e||!x.e.value.trim());
+      if(bad){hint(`最新链路有点位未填写完整：【${bad.n}】为空，请先完善再新增链路`,true);if(bad.e)bad.e.focus();return}
+    }
+  }
+  config=collectConfig();
+  const n=config.links.length+1;
+  const host='192.168.1.174';
+  config.links.push({createdAt:Date.now(),linkId:'L'+n,host,port:nextPortForHost(host),interval:1000,timeout:2000,retries:1,mock:true,slaves:[{slave:1,label:'',deviceId:''}]});
+  renderConfig();
+};
 $('#saveCfg').onclick=()=>{
+  if(!validateConfigForm()) return;   // 具体错误已由各校验分支提示并标红
   config=collectConfig();
   if(!config.links.length){return hint('至少配置一条链路',true)}
   api.setConfig(config);

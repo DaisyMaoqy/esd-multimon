@@ -68,9 +68,9 @@
   <div class="view" id="v-cfg">
     <div class="cfg-sec">
       <h3>全局默认报警阈值（V）<span class="muted">通道未单独设置时沿用此处</span></h3>
-      <div class="field"><label>一级(黄)</label><input type="number" id="gT1" min="1" max="3000"></div>
-      <div class="field"><label>二级(橙)</label><input type="number" id="gT2" min="1" max="3000"></div>
-      <div class="field"><label>三级(红)</label><input type="number" id="gT3" min="1" max="3000"></div>
+      <div class="field"><label>一级(黄)</label><input type="number" id="gT1" data-field="一级报警阈值" data-required="true" data-digits="4" min="1" max="3000"></div>
+      <div class="field"><label>二级(橙)</label><input type="number" id="gT2" data-field="二级报警阈值" data-required="true" data-digits="4" min="1" max="3000"></div>
+      <div class="field"><label>三级(红)</label><input type="number" id="gT3" data-field="三级报警阈值" data-required="true" data-digits="4" min="1" max="3000"></div>
       <div class="field muted">量程 ±3000V，需满足 一级&lt;二级&lt;三级</div>
     </div>
 

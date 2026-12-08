@@ -89,6 +89,7 @@ table.grid tbody tr.sel{background:#123049;box-shadow:inset 3px 0 0 var(--brand)
 .field label{color:var(--sub)}
 input,select{background:#0c1a29;border:1px solid #294863;color:var(--ink);border-radius:7px;padding:6px 9px;font-size:13px}
 input:focus,select:focus{outline:none;border-color:var(--brand)}
+input.cfg-invalid{border-color:#ff6273!important;box-shadow:0 0 0 2px rgba(255,98,115,.18)}
 input[type=number]{width:92px}
 input[type=text]{width:150px}
 .link-box{border:1px solid #24405c;border-radius:10px;padding:12px;margin-bottom:12px;background:var(--panel2)}
