@@ -83,6 +83,11 @@ function allSlaves(cfg) {
   return out;
 }
 
+// 历史 bug：采集状态下保存配置会把运行中的 deviceId 误判为冲突，反复叠加 `_<base36时间戳><序号>`。
+// 这里在读取配置时剥掉这些后缀，恢复成用户填写的短 ID；真正的重复再按链路/从站生成短后缀。
+function stripLegacyIdSuffix(id) {
+  return String(id || '').replace(/(?:_[a-z0-9]{8,}\d)+$/i, '');
+}
 function normalizeConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const cfg = {
@@ -99,9 +104,17 @@ function normalizeConfig(raw) {
     slaves.forEach((s, si) => {
       let slaveId = parseInt(s.slave, 10);
       if (!Number.isFinite(slaveId) || slaveId < 1 || slaveId > 247) slaveId = si + 1;
-      let deviceId = String(s.deviceId || `${linkId}-${slaveId}`);
-      if (devices.has(deviceId) || cleanSlaves.some(x => x.deviceId === deviceId) || seen.has(deviceId)) {
-        deviceId = deviceId + '_' + Date.now().toString(36) + si;   // 去重，保证唯一键
+      // 剥掉历史叠加的时间戳后缀，恢复短 ID；运行中的 devices 不作为冲突依据，
+      // 否则每次保存配置都会给自己已存在的 ID 再加一次后缀。
+      let deviceId = stripLegacyIdSuffix(s.deviceId) || `${linkId}-${slaveId}`;
+      if (seen.has(deviceId) || cleanSlaves.some(x => x.deviceId === deviceId)) {
+        // 配置内确实重复：用链路+从站生成短且稳定的后缀，不再用时间戳
+        const suffix = `${linkId}-${slaveId}`;
+        let n = 2;
+        deviceId = `${deviceId}_${suffix}`;
+        while (seen.has(deviceId) || cleanSlaves.some(x => x.deviceId === deviceId)) {
+          deviceId = `${deviceId}_${suffix}_${n++}`;
+        }
       }
       seen.add(deviceId);
       const item = {
@@ -120,6 +133,8 @@ function normalizeConfig(raw) {
       timeout: Math.max(200, parseInt(l.timeout, 10) || 2000),
       retries: Math.max(0, parseInt(l.retries, 10) || 1),
       mock: !!l.mock,
+      // 离线链路不建实例、不采集；未设置时默认连线，存量配置不受影响
+      enabled: typeof l.enabled === 'boolean' ? l.enabled : true,
       slaves: cleanSlaves
     });
   });
@@ -242,7 +257,8 @@ function flushRender() {
   const linkList = config.links.map(l => {
     const st = linkStatusMap.get(l.linkId) || {};
     return { linkId: l.linkId, host: l.host, port: l.port, mock: l.mock,
-             connected: !!st.connected, msg: st.msg || '未启动' };
+             enabled: l.enabled !== false,
+             connected: !!st.connected, msg: st.msg || (l.enabled === false ? '已离线' : '未启动') };
   });
   sendToRenderer('multi-data', { devices: snapshot, links: linkList, ts: Date.now() });
   pushFloat(snapshot, linkList);
@@ -262,6 +278,10 @@ function startAll(cfg) {
   collecting = true;
   if (saveCsv) openCsv();
   for (const l of config.links) {
+    if (!l.enabled) {          // 配置为本离线的链路：不建实例、不采集
+      linkStatusMap.set(l.linkId, { connected: false, msg: '已离线' });
+      continue;
+    }
     const LinkCls = l.mock ? MockLink : ModbusTcpLink;
     const link = new LinkCls({
       linkId: l.linkId, host: l.host, port: l.port,

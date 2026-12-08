@@ -114,6 +114,7 @@ function renderConfig(){
 function linkBox(l,li){
   const d=el('div','link-box');
   const head=el('div','link-head');
+  const enabled = l.enabled !== false;   // 未设置时默认连线，存量配置不受影响
   head.innerHTML=`
     <label class="muted">ID</label><input type="text" data-k="linkId" data-field="${l.linkId||''} ID" data-required="true" maxlength="32" value="${l.linkId}" style="width:56px">
     <label class="muted">IP</label><input type="text" data-k="host" data-field="${l.linkId||''} IP地址" data-required="true" data-ip="true" maxlength="45" value="${l.host}" placeholder="192.168.1.233">
@@ -121,7 +122,8 @@ function linkBox(l,li){
     <label class="muted">间隔ms</label><input type="number" data-k="interval" data-field="${l.linkId||''} 采集间隔" data-required="true" data-digits="6" min="200" max="600000" value="${l.interval}" style="width:66px">
     <label class="muted">超时ms</label><input type="number" data-k="timeout" data-field="${l.linkId||''} 超时时间" data-required="true" data-digits="5" min="2000" max="60000" value="${l.timeout}" style="width:66px">
     <label class="checkbox"><input type="checkbox" data-k="mock" ${l.mock?'checked':''}>模拟模式</label>
-    <button class="btn sm testBtn">测试连接</button>
+    <span class="link-mode" style="${l.mock?'display:none':''}"><button type="button" class="btn sm modeBtn ${enabled?'on':''}" data-on="1">连线</button><button type="button" class="btn sm modeBtn ${enabled?'':'on'}" data-on="0">离线</button></span>
+    <button class="btn sm testBtn" style="${l.mock?'display:none':''}">测试连接</button>
     <button class="btn sm rmLink">删除链路</button>`;
   d.appendChild(head);
   (l.slaves||[]).forEach((s,si)=>d.appendChild(slaveRow(l,li,s,si)));
@@ -130,6 +132,26 @@ function linkBox(l,li){
   // 事件
   head.querySelector('.rmLink').onclick=()=>{config.links.splice(li,1);renderConfig()};
   head.querySelector('.testBtn').onclick=()=>{syncLinkFromDom(d,l);api.testConnect(l.host,l.port,l.timeout);hint(`正在测试 ${l.host}:${l.port} …`)};
+  // 模拟模式：隐藏测试连接与连线/离线开关（模拟天然在线）
+  const mockChk=head.querySelector('[data-k="mock"]');
+  mockChk.onchange=()=>{
+    const on=mockChk.checked;
+    head.querySelector('.testBtn').style.display=on?'none':'';
+    head.querySelector('.link-mode').style.display=on?'none':'';
+    if(!on) d.classList.toggle('link-offline',l.enabled===false);
+    else d.classList.remove('link-offline');
+  };
+  // 连线 / 离线：非模拟链路可配置为停用，停用链路不启动采集
+  head.querySelectorAll('.modeBtn').forEach(btn=>{
+    btn.onclick=()=>{
+      const on=btn.dataset.on==='1';
+      l.enabled=on;
+      head.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('on',(b.dataset.on==='1')===on));
+      d.classList.toggle('link-offline',!on);
+      hint(on?`${l.linkId} 已设为连线`:`${l.linkId} 已设为离线，保存后生效`);
+    };
+  });
+  if(!enabled) d.classList.add('link-offline');
   add.onclick=()=>{syncLinkFromDom(d,l);l.slaves.push({slave:(l.slaves.length?Math.max(...l.slaves.map(x=>x.slave)):0)+1,deviceId:l.linkId+'-'+((l.slaves.length)+1),label:'新通道',levels:null});renderConfig()};
   d._link=l;
   return d;
@@ -166,6 +188,9 @@ function syncLinkFromDom(container,l){
     else if(k==='port'||k==='interval'||k==='timeout')l[k]=parseInt(inp.value,10)||l[k];
     else l[k]=inp.value;
   });
+  // enabled 由连线/离线按钮维护（已是 l.enabled），此处兜底：模拟链路强制在线
+  if(l.mock) l.enabled=true;
+  else if(typeof l.enabled!=='boolean') l.enabled=true;
   const rows=container.querySelectorAll('.slave-row');
   const newSlaves=[];
   rows.forEach(r=>{

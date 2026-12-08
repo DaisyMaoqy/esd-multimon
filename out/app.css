@@ -93,6 +93,12 @@ input.cfg-invalid{border-color:#ff6273!important;box-shadow:0 0 0 2px rgba(255,9
 input[type=number]{width:92px}
 input[type=text]{width:150px}
 .link-box{border:1px solid #24405c;border-radius:10px;padding:12px;margin-bottom:12px;background:var(--panel2)}
+.link-box.link-offline{opacity:.55;border-color:#33465b}
+.link-box.link-offline .slave-row{border-top-color:#2a3a4a}
+.link-mode{display:inline-flex;gap:0;border:1px solid #294863;border-radius:7px;overflow:hidden}
+.link-mode .btn{border-radius:0;border:none;padding-left:9px;padding-right:9px}
+.link-mode .btn+.btn{border-left:1px solid #294863}
+.link-mode .btn.on{background:var(--brand);color:#061726;font-weight:600}
 .link-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
 .slave-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 8px;border-top:1px dashed #22394f;font-size:12.5px}
 .slave-row .nm{width:120px}
