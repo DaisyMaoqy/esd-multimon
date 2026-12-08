@@ -115,7 +115,7 @@ function collectConfig(){
   c.links.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   return c;
 }
-$('#addLink').onclick=()=>{config=collectConfig();config.links.push({createdAt:Date.now(),linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:1000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
+$('#addLink').onclick=()=>{config=collectConfig();config.links.push({createdAt:Date.now(),linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:2000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
 $('#saveCfg').onclick=()=>{
   config=collectConfig();
   if(!config.links.length){return hint('至少配置一条链路',true)}

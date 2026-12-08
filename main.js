@@ -49,7 +49,7 @@ const DEFAULT_CONFIG = {
   links: [
     {
       linkId: 'L1', host: '192.168.1.174', port: 4001,
-      interval: 1000, timeout: 1000, retries: 1, mock: true,
+      interval: 1000, timeout: 2000, retries: 1, mock: true,
       slaves: [
         { slave: 1, deviceId: 'ESD-01', label: '工位A-入口' },
         { slave: 2, deviceId: 'ESD-02', label: '工位A-装配' },
@@ -58,7 +58,7 @@ const DEFAULT_CONFIG = {
     },
     {
       linkId: 'L2', host: '192.168.1.175', port: 4001,
-      interval: 1000, timeout: 1000, retries: 1, mock: true,
+      interval: 1000, timeout: 2000, retries: 1, mock: true,
       slaves: [
         { slave: 1, deviceId: 'ESD-04', label: '工位B-检测' },
         { slave: 2, deviceId: 'ESD-05', label: '包装线-1' },
@@ -117,7 +117,7 @@ function normalizeConfig(raw) {
       host: String(l.host || '127.0.0.1'),
       port: Math.min(65535, Math.max(1, parseInt(l.port, 10) || 4001)),
       interval: Math.max(200, parseInt(l.interval, 10) || 1000),
-      timeout: Math.max(200, parseInt(l.timeout, 10) || 1000),
+      timeout: Math.max(200, parseInt(l.timeout, 10) || 2000),
       retries: Math.max(0, parseInt(l.retries, 10) || 1),
       mock: !!l.mock,
       slaves: cleanSlaves

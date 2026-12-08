@@ -78,7 +78,7 @@ class ModbusTcpLink extends EventEmitter {
     this.cfg = cfg;
     this.linkId = cfg.linkId;
     this.interval = Math.max(200, Number(cfg.interval) || 1000);
-    this.timeout = Math.max(200, Number(cfg.timeout) || 1000);
+    this.timeout = Math.max(200, Number(cfg.timeout) || 2000);
     this.retries = Math.max(0, Number(cfg.retries) || 1);   // 单从站本轮重发次数
     this.offlineMiss = 3;          // 连续失败 N 次判定通道离线
     this.stopped = false;
