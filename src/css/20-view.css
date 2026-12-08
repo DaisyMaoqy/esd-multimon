@@ -7,4 +7,4 @@
 .kpi .lbl{font-size:12px;color:var(--sub)}
 .kpi.alarm b{color:var(--red)}
 .kpi.warn b{color:var(--amber)}
-.detail-wrap{display:flex;gap:16px;align-items:stretch}
+.detail-wrap{display:flex;gap:16px;align-items:stretch;height:416px}

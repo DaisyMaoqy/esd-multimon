@@ -22,6 +22,7 @@ let tray = null;       // 系统托盘：主窗口隐藏后仍能看到程序在
 
 const links = new Map();          // linkId -> link 实例
 const devices = new Map();        // deviceId -> 最新状态快照
+let deviceMeta = new Map();       // deviceId -> 链路元信息（host/port/linkId/label/slave）
 let config = null;                // 当前完整配置（含 links / levels / beep）
 let csvPath = null;
 let csvRowCount = 0;
@@ -196,7 +197,10 @@ function handleData(d) {
   const lv = levelsFor(d.deviceId);
   const g = gradeByVoltage(d.value, lv);
   const prev = devices.get(d.deviceId);
-  const snap = Object.assign({}, d, {
+  // 链路 data 事件不带 host/port：用当前配置补全，保证表格/详情/CSV 的链路信息不缺失
+  const meta = deviceMeta.get(d.deviceId) || {};
+  const snap = Object.assign({}, meta, d, {
+    host: d.host || meta.host, port: d.port || meta.port,
     grade: g.level, gradeName: g.levelName, color: g.color, levels: lv,
     gradeChanged: !prev || g.level !== prev.grade, prevLevel: prev ? prev.grade : 0,
     ts: Date.now()
@@ -207,7 +211,8 @@ function handleData(d) {
 }
 function handleOffline(d) {
   const prev = devices.get(d.deviceId) || {};
-  devices.set(d.deviceId, Object.assign({}, prev, d, { online: false, grade: prev.grade || 0 }));
+  const meta = deviceMeta.get(d.deviceId) || {};
+  devices.set(d.deviceId, Object.assign({}, meta, prev, d, { online: false, grade: prev.grade || 0 }));
   dirty = true;
 }
 function handleStatus(s) {
@@ -251,6 +256,7 @@ let saveCsv = true;
 function startAll(cfg) {
   stopAll();
   config = cfg || config;
+  deviceMeta = new Map(allSlaves(config).map(m => [m.deviceId, m]));
   devices.clear();
   linkStatusMap.clear();
   collecting = true;
@@ -281,24 +287,54 @@ function stopAll() {
   if (renderTimer) { clearInterval(renderTimer); renderTimer = null; }
 }
 
+// ---------- 缩放自适应 ----------
+// 主窗口按设计内容尺寸定大小：CSS 视口恒 1200×750，对应物理 1440×900，
+// 因此 125%/150%/200% 缩放下观感一致；工作区不够大时才等比收进屏幕。
+const UI_BASE_W = 1200;          // body 的设计宽度（CSS px）
+const WIN_PHYS_W = 1440, WIN_PHYS_H = 900;  // 设计物理尺寸
+function mainMetrics() {
+  const d = screen.getPrimaryDisplay();
+  const scale = d.scaleFactor || 1;
+  const wa = d.workArea;
+  const dipW = Math.min(Math.round(WIN_PHYS_W / scale), wa.width);
+  const dipH = Math.min(Math.round(WIN_PHYS_H / scale), wa.height);
+  const zoom = dipW / UI_BASE_W;
+  return {
+    x: wa.x + Math.round((wa.width - dipW) / 2),
+    y: wa.y + Math.round((wa.height - dipH) / 2),
+    dipW, dipH, zoom
+  };
+}
+// 悬浮球沿用 screen-monitor 的 uiZoom：按工作区宽度补偿，避免高 DPI 下被放大
+function uiZoom() {
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  return Math.min(1, wa.width / UI_BASE_W);
+}
+
 // ---------- 悬浮球 ----------
-const FLOAT_PHYS_W = 236, FLOAT_PHYS_H = 176;
-let floatDipW = FLOAT_PHYS_W, floatDipH = FLOAT_PHYS_H, floatZoom = 1, floatScale = 1;
-let floatCssH = FLOAT_PHYS_H;        // 渲染层实测内容高度（CSS px），随内容自适应
+// 窗口比卡片多留一圈透明边距，让 CSS box-shadow 完整渐变、不被窗口边界裁断
+const FLOAT_CARD_W = 236, FLOAT_CARD_H = 176;
+const FLOAT_PAD_H = 16, FLOAT_PAD_T = 14, FLOAT_PAD_B = 28;
+const FLOAT_CSS_W = FLOAT_CARD_W + FLOAT_PAD_H * 2;
+let floatDipW = FLOAT_CSS_W, floatDipH = FLOAT_CARD_H + FLOAT_PAD_T + FLOAT_PAD_B, floatZoom = 1;
+let floatCssH = FLOAT_CARD_H;         // 卡片实测内容高度（CSS px），随内容自适应
+const floatWinCssH = () => floatCssH + FLOAT_PAD_T + FLOAT_PAD_B;
 function recomputeFloatMetrics() {
-  floatScale = screen.getPrimaryDisplay().scaleFactor || 1;
-  floatDipW = Math.round(FLOAT_PHYS_W / floatScale);
-  floatDipH = Math.max(1, Math.round(floatCssH / floatScale));
-  floatZoom = floatDipW / FLOAT_PHYS_W;
+  const z = uiZoom();                // 与主窗口同一缩放基准，跨 DPI 观感一致
+  floatDipW = Math.max(80, Math.round(FLOAT_CSS_W * z));
+  floatDipH = Math.max(60, Math.round(floatWinCssH() * z));
+  floatZoom = z;
 }
 function createFloatWin() {
   if (floatWin && !floatWin.isDestroyed()) { floatWin.show(); return; }
   recomputeFloatMetrics();
   const area = screen.getPrimaryDisplay().workArea;
-  const margin = Math.round(24 / floatScale);
+  // 按卡片本体距屏幕边 24px 反推窗口位置，阴影留白延伸到边距里
+  const mx = Math.max(4, Math.round((24 - FLOAT_PAD_H) * floatZoom));
+  const my = Math.max(4, Math.round((24 - FLOAT_PAD_B) * floatZoom));
   floatWin = new BrowserWindow({
-    x: area.x + area.width - floatDipW - margin,
-    y: area.y + area.height - floatDipH - margin,
+    x: area.x + area.width - floatDipW - mx,
+    y: area.y + area.height - floatDipH - my,
     width: floatDipW, height: floatDipH,
     frame: false, transparent: true, alwaysOnTop: true,
     resizable: false, skipTaskbar: true, hasShadow: false,
@@ -350,22 +386,23 @@ function pushFloat(devicesArr, linksArr) {
 
 // ---------- 主窗口 ----------
 function createWindow() {
-  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
-  const dipW = Math.round(1440 / scale), dipH = Math.round(900 / scale);
-  const zoom = dipW / 1200;   // CSS 视口宽恒 1200，字号物理大小跨 DPI 一致
+  const m = mainMetrics();
   win = new BrowserWindow({
-    width: dipW, height: dipH, resizable: true, minWidth: 1000,
+    x: m.x, y: m.y,
+    width: m.dipW, height: m.dipH,
+    resizable: true, minWidth: 600, minHeight: 360,
     title: '多路静电传感器实时监测工具',
     webPreferences: { preload: path.join(__dirname, 'preload.js'),
                       contextIsolation: true, nodeIntegration: false, sandbox: false }
   });
-  win.setContentSize(dipW, dipH);
+  win.setContentSize(m.dipW, m.dipH);
   win.removeMenu();   // 隐藏 Windows 默认菜单栏（File/Edit/View…），界面不需要
-  win.webContents.setZoomFactor(zoom);
+  win.webContents.setZoomFactor(m.zoom);
   win.loadFile(path.join(__dirname, 'out', 'index.html'));
   win.webContents.on('did-finish-load', () => {
     if (win && !win.isDestroyed()) {
-      win.webContents.setZoomFactor(zoom);
+      // 每次加载都显式设置：Chromium 会按来源记住上次 zoom，切换缩放后重启不能残留旧比例
+      win.webContents.setZoomFactor(mainMetrics().zoom);
       sendInitial();
     }
   });
@@ -488,10 +525,14 @@ ipcMain.on('float-resize', (e, cssH) => {
   const h = Math.max(80, Math.min(800, Math.round(Number(cssH) || 0)));
   if (!h || h === floatCssH) return;
   floatCssH = h;
-  const newDipH = Math.max(1, Math.round(floatCssH / floatScale));
+  const newDipH = Math.max(60, Math.round(floatWinCssH() * uiZoom()));
   const b = floatWin.getBounds();
+  const area = screen.getPrimaryDisplay().workArea;
   floatDipH = newDipH;
-  floatWin.setBounds({ x: b.x, y: Math.round(b.y + b.height - newDipH), width: floatDipW, height: newDipH });
+  // 以底边为锚点向上扩展，并限制在工作区内
+  let y = Math.round(b.y + b.height - newDipH);
+  y = Math.max(area.y, Math.min(y, area.y + area.height - newDipH));
+  floatWin.setBounds({ x: b.x, y, width: floatDipW, height: newDipH });
 });
 ipcMain.on('float-open-main', showMainWindow);
 ipcMain.on('float-context-menu', () => {
@@ -505,14 +546,15 @@ ipcMain.on('float-context-menu', () => {
 
 // ---------- 生命周期 ----------
 function onDisplayMetricsChanged() {
-  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  const area = screen.getPrimaryDisplay().workArea;
   if (win && !win.isDestroyed()) {
-    win.setContentSize(Math.round(1440 / scale), Math.round(900 / scale));
-    win.webContents.setZoomFactor(Math.round(1440 / scale) / 1200);
+    const m = mainMetrics();
+    win.setPosition(m.x, m.y);
+    win.setContentSize(m.dipW, m.dipH);
+    win.webContents.setZoomFactor(m.zoom);
   }
   recomputeFloatMetrics();
   if (floatWin && !floatWin.isDestroyed()) {
-    const area = screen.getPrimaryDisplay().workArea;
     floatWin.webContents.setZoomFactor(floatZoom);
     const b = floatWin.getBounds();
     floatWin.setBounds({

@@ -1,4 +1,5 @@
-/* 点位详情：仪表卡片 + 趋势图卡片 */
+/* 点位详情：仪表卡片 + 趋势图卡片（高度统一，避免不同缩放比例下漂移） */
+.gauge-card,.chart-card{height:100%}
 #gTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
 .gauge-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;width:360px;flex:none}
 .chart-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;flex:1;min-width:0;display:flex;flex-direction:column}

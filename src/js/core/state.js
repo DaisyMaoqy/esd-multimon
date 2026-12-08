@@ -9,12 +9,14 @@ let selectedId = null;
 let chartData = {};      // deviceId -> [{t,v,grade}]
 const MAXPT = 60;
 let lastBeep = {};       // deviceId -> ts
-let chartHover=null;   // 悬停点：{x,y,index}，canvas 内部坐标
+let chartHover=null;   // 悬停点：{x,y,index}，CSS 像素坐标
 
 function $(s){return document.querySelector(s)}
 function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
-function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (n>0?'+':'')+n.toFixed(1); }
-function fmtVolV(v){ if(v==null) return '--'; return (v*1000).toFixed(1); }
+// 电压显示：整数不带 .0，非整数保留一位小数；先按 0.1 取整消除浮点误差
+function fmtNum(n){ if(!Number.isFinite(n)) return '--'; const r=Math.round(n*10)/10; return Number.isInteger(r)?String(r):r.toFixed(1); }
+function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (n>0?'+':'')+fmtNum(n); }
+function fmtVolV(v){ if(v==null) return '--'; return fmtNum(v*1000); }
 function niceStep(raw){ if(!(raw>0))return 1; const e=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/e; return (n<=1?1:n<=2?2:n<=5?5:10)*e; }
 function hms(ts){ try{return new Date(ts).toTimeString().slice(0,8)}catch(e){return ''} }
 function pathName(p){try{return p.split(/[\\/]/).pop()}catch(e){return p}}

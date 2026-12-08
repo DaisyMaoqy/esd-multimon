@@ -1,9 +1,14 @@
 /* features/chart.js — 趋势曲线：XY 轴自适应 + 悬停提示 + canvas 尺寸同步 */
 
-/* 趋势曲线：XY 轴随数据自适应（仿 esd-desktop 的 yAxis.scale:true） */
+/* 趋势曲线：XY 轴随数据自适应（仿 esd-desktop 的 yAxis.scale:true）
+   整张图统一在 CSS 像素坐标系绘制：canvas 缓冲区是物理像素，先按 DPR 缩放，
+   字号/线宽/内距都用 CSS 值，跨显示比例观感一致。 */
 function drawChart(){
-  const cv=$('#chart'),ctx=cv.getContext('2d');const W=cv.width,H=cv.height;
-  ctx.clearRect(0,0,W,H);
+  const cv=$('#chart'),ctx=cv.getContext('2d');
+  const k=window.devicePixelRatio||1;
+  const W=cv.width/k, H=cv.height/k;
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.save();ctx.scale(k,k);
   const arr=chartData[selectedId]||[];
   const dev=devices.find(x=>x.deviceId===selectedId)||{};
   const lv=dev.levels||config.globalLevels;
@@ -13,6 +18,7 @@ function drawChart(){
 
   if(!selectedId||!arr.length){
     ctx.fillStyle='#5f7691';ctx.font='13px sans-serif';ctx.fillText('暂无数据',W/2-30,H/2);
+    ctx.restore();
     return;
   }
 
@@ -71,10 +77,13 @@ function drawChart(){
     ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(hx,hy,4.5,0,7);ctx.fill();
     // 气泡内容：时间 + 电压 + 等级
     const val=(p.v*1000);
-    const line1=hms(p.t), line2=(val>0?'+':'')+val.toFixed(1)+' V';
+    const line1=hms(p.t), line2=(val>0?'+':'')+fmtNum(val)+' V';
     const lvName=['正常','一级报警','二级报警','三级报警'][p.grade]||'';
-    ctx.font='11px sans-serif';
-    const w=Math.max(ctx.measureText(line1).width,ctx.measureText(line2).width,ctx.measureText(lvName).width)+20;
+    // 每行用各自的字体测量：数值是 bold 15px，统一按 11px 量会偏窄导致文字溢出框外
+    ctx.font='11px sans-serif';   const w1=ctx.measureText(line1).width;
+    ctx.font='bold 15px sans-serif'; const w2=ctx.measureText(line2).width;
+    ctx.font='10px sans-serif';   const w3=ctx.measureText(lvName).width;
+    const w=Math.max(w1,w2,w3)+36;   // 左右各 18px 内距，避免大字贴边
     const h=54;
     let bx=hx+12, by=hy-h-12;
     if(bx+w>W-6) bx=hx-w-12;   // 右侧空间不足则翻到左边
@@ -87,6 +96,7 @@ function drawChart(){
     ctx.fillStyle='#7f97b0';ctx.font='10px sans-serif';ctx.fillText(lvName,bx+10,by+41);
   }
 
+  ctx.restore();
   $('#cRange').textContent=`自适应 ${vmin.toFixed(0)} ~ ${vmax.toFixed(0)} V`;
 }
 
@@ -108,13 +118,12 @@ function fitChart(){
   const cv=$('#chart');
   function locate(e){
     const r=cv.getBoundingClientRect();
-    // CSS 显示尺寸 → canvas 内部像素坐标
-    const cx=(e.clientX-r.left)*(cv.width/r.width);
-    const cy=(e.clientY-r.top)*(cv.height/r.height);
+    // 与绘制统一使用 CSS 像素坐标（drawChart 已按 DPR 缩放上下文）
+    const cx=e.clientX-r.left, cy=e.clientY-r.top;
     const arr=chartData[selectedId]||[];
-    if(!arr.length||cx<52||cx>cv.width-16||cy<16||cy>cv.height-26){chartHover=null;return false}
+    if(!arr.length||cx<52||cx>r.width-16||cy<16||cy>r.height-26){chartHover=null;return false}
     const n=arr.length;
-    const idx=Math.round((cx-52)/(cv.width-52-16)*(n-1));
+    const idx=Math.round((cx-52)/(r.width-52-16)*(n-1));
     chartHover={x:cx,y:cy,index:Math.max(0,Math.min(n-1,idx))};
     return true;
   }

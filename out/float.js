@@ -3,6 +3,8 @@ let lastLv=-1;
 const AU={1:new Audio('audio/di.mp3'),2:new Audio('audio/didi.mp3'),3:new Audio('audio/dididi.mp3')};
 const LVN=['正常','一级报警','二级报警','三级报警'];
 const LVC=['#00d9ff','#ffd23f','#ff9f40','#ff6273'];
+// 整数电压不带 .0（与实时监测页一致）
+function fmtNum(n){ if(!Number.isFinite(n)) return '--'; const r=Math.round(n*10)/10; return Number.isInteger(r)?String(r):r.toFixed(1); }
 
 api.onMulti(d=>{
   document.getElementById('mOn').textContent=d.onlineCount;
@@ -11,7 +13,8 @@ api.onMulti(d=>{
   const lv=d.worstLevel;
   document.getElementById('wLv').textContent = d.total? LVN[lv] : '待采集';
   document.getElementById('wLv').style.color = LVC[lv];
-  document.getElementById('wV').textContent = d.worstValue!=null? ((d.worstValue*1000>0?'+':'')+(d.worstValue*1000).toFixed(1)+' V') : '--';
+  const mv=d.worstValue*1000;
+  document.getElementById('wV').textContent = d.worstValue!=null? ((mv>0?'+':'')+fmtNum(mv)+' V') : '--';
   document.getElementById('wV').style.color = LVC[lv];
   document.getElementById('wNm').textContent = d.worstLabel||'';
   document.getElementById('worstBox').style.borderColor = lv>=1? LVC[lv] : '#1c3450';

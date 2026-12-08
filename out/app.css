@@ -48,7 +48,7 @@ body{width:1200px;margin:0 auto;font-size:14px;height:100vh;display:flex;flex-di
 .kpi .lbl{font-size:12px;color:var(--sub)}
 .kpi.alarm b{color:var(--red)}
 .kpi.warn b{color:var(--amber)}
-.detail-wrap{display:flex;gap:16px;align-items:stretch}
+.detail-wrap{display:flex;gap:16px;align-items:stretch;height:416px}
 
 /* 总览表格 */
 .tbl-wrap{max-height:232px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
@@ -64,7 +64,8 @@ table.grid tbody tr.sel{background:#123049;box-shadow:inset 3px 0 0 var(--brand)
 .offline{color:#7b8a9a;font-style:italic}
 .tag-l{color:var(--sub);font-size:11px}
 
-/* 点位详情：仪表卡片 + 趋势图卡片 */
+/* 点位详情：仪表卡片 + 趋势图卡片（高度统一，避免不同缩放比例下漂移） */
+.gauge-card,.chart-card{height:100%}
 #gTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
 .gauge-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;width:360px;flex:none}
 .chart-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;flex:1;min-width:0;display:flex;flex-direction:column}
@@ -95,4 +96,10 @@ input[type=text]{width:150px}
 .slave-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 8px;border-top:1px dashed #22394f;font-size:12.5px}
 .slave-row .nm{width:120px}
 .lv-in{width:56px}
+
+/* 窄窗口适配：窗口被手动缩到设计宽度以下时，让内容跟随视口而不是被固定宽度裁掉 */
+@media (max-width:1200px){
+  body{width:100%;margin:0}
+  .tbl-wrap{overflow-x:auto}
+}
 

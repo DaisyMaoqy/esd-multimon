@@ -4,7 +4,12 @@ function renderConfig(){
   $('#gT2').value=config.globalLevels.level2;
   $('#gT3').value=config.globalLevels.level3;
   const box=$('#linkList'); box.innerHTML='';
-  config.links.forEach((l,li)=>box.appendChild(linkBox(l,li)));
+  // 旧配置没有创建时间：按数组原顺序（旧→新）补时间戳，避免存量链路顺序被颠倒
+  const now=Date.now();
+  config.links.forEach((l,i)=>{if(!l.createdAt)l.createdAt=now-(config.links.length-i)*1000});
+  // 链路按创建时间倒序展示：最新添加的排在最前；传真实索引保证删除/增删从站不串位
+  config.links.slice().sort((a,b)=>b.createdAt-a.createdAt)
+    .forEach(l=>box.appendChild(linkBox(l,config.links.indexOf(l))));
 }
 function linkBox(l,li){
   const d=el('div','link-box');
@@ -72,9 +77,11 @@ function collectConfig(){
   c.globalLevels={level1:+$('#gT1').value,level2:+$('#gT2').value,level3:+$('#gT3').value};
   c.links=[];
   document.querySelectorAll('.link-box').forEach(d=>{syncLinkFromDom(d,d._link);c.links.push(d._link)});
+  // DOM 是倒序展示，保存时还原为创建时间正序，避免下次渲染顺序来回翻转
+  c.links.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   return c;
 }
-$('#addLink').onclick=()=>{config=collectConfig();config.links.push({linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:1000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
+$('#addLink').onclick=()=>{config=collectConfig();config.links.push({createdAt:Date.now(),linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:1000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
 $('#saveCfg').onclick=()=>{
   config=collectConfig();
   if(!config.links.length){return hint('至少配置一条链路',true)}

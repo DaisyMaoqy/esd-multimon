@@ -1,11 +1,16 @@
 /* features/table.js — 总览表格与 KPI 指标 */
 function renderTable(){
   const tb=$('#tbl tbody');
+  // 在线优先，离线/未出数置后；稳定排序保留各组内原有顺序
+  const rows=devices.slice().sort((a,b)=>{
+    const ao=(a.online&&!a.waiting)?0:1, bo=(b.online&&!b.waiting)?0:1;
+    return ao-bo;
+  });
   // 复用行，增量更新
-  const ids=devices.map(d=>d.deviceId);
+  const ids=rows.map(d=>d.deviceId);
   if(tb.childElementCount!==ids.length || [...tb.children].some((tr,i)=>tr.dataset.id!==ids[i])){
     tb.innerHTML='';
-    devices.forEach(d=>{
+    rows.forEach(d=>{
       const tr=el('tr');tr.dataset.id=d.deviceId;
       tr.innerHTML=`<td><span class="ellip" title="${d.deviceId}">${d.deviceId}</span></td><td>${d.label||''}</td>
         <td class="tag-l">${d.host||''}:${d.port||''}</td><td>${d.slave||''}</td>
@@ -15,7 +20,7 @@ function renderTable(){
       tb.appendChild(tr);
     });
   }
-  devices.forEach((d,i)=>{
+  rows.forEach((d,i)=>{
     const tr=tb.children[i]; if(!tr)return;
     const vol=tr.querySelector('.vol'), st=tr.querySelector('.st');
     if(d.waiting||!d.online){vol.textContent='--';vol.style.color='var(--sub)';st.innerHTML='<span class="offline">离线</span>'}

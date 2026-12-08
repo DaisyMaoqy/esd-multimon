@@ -1,0 +1,5 @@
+/* 窄窗口适配：窗口被手动缩到设计宽度以下时，让内容跟随视口而不是被固定宽度裁掉 */
+@media (max-width:1200px){
+  body{width:100%;margin:0}
+  .tbl-wrap{overflow-x:auto}
+}

@@ -1,7 +1,11 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:transparent;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-.card{width:236px;background:rgba(12,24,38,.94);border:1px solid #23405c;border-radius:16px;
-      padding:12px 14px;color:#e8f1fb;box-shadow:0 10px 30px rgba(0,0,0,.5);cursor:move;user-select:none}
+/* 透明窗口比卡片多留一圈，让 box-shadow 完整渲染，不被窗口边界硬裁断 */
+.stage{padding:14px 16px 28px}
+.card{width:236px;background:rgba(12,24,38,.94);border:1px solid rgba(72,116,158,.7);border-radius:16px;
+      padding:12px 14px;color:#e8f1fb;
+      box-shadow:0 2px 8px rgba(1,10,22,.26),0 10px 26px rgba(1,10,22,.34);
+      cursor:move;user-select:none}
 .hd{display:flex;align-items:center;gap:8px;font-size:12px;color:#8aa2bd;margin-bottom:8px}
 .hd .sp{flex:1}
 .hd .x{cursor:pointer;color:#6b7f95;font-size:15px}

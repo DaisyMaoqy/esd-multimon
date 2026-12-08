@@ -10,12 +10,14 @@ let selectedId = null;
 let chartData = {};      // deviceId -> [{t,v,grade}]
 const MAXPT = 60;
 let lastBeep = {};       // deviceId -> ts
-let chartHover=null;   // 悬停点：{x,y,index}，canvas 内部坐标
+let chartHover=null;   // 悬停点：{x,y,index}，CSS 像素坐标
 
 function $(s){return document.querySelector(s)}
 function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
-function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (n>0?'+':'')+n.toFixed(1); }
-function fmtVolV(v){ if(v==null) return '--'; return (v*1000).toFixed(1); }
+// 电压显示：整数不带 .0，非整数保留一位小数；先按 0.1 取整消除浮点误差
+function fmtNum(n){ if(!Number.isFinite(n)) return '--'; const r=Math.round(n*10)/10; return Number.isInteger(r)?String(r):r.toFixed(1); }
+function fmtVol(v){ if(v==null) return '--'; const n=v*1000; return (n>0?'+':'')+fmtNum(n); }
+function fmtVolV(v){ if(v==null) return '--'; return fmtNum(v*1000); }
 function niceStep(raw){ if(!(raw>0))return 1; const e=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/e; return (n<=1?1:n<=2?2:n<=5?5:10)*e; }
 function hms(ts){ try{return new Date(ts).toTimeString().slice(0,8)}catch(e){return ''} }
 function pathName(p){try{return p.split(/[\\/]/).pop()}catch(e){return p}}
@@ -36,7 +38,12 @@ function renderConfig(){
   $('#gT2').value=config.globalLevels.level2;
   $('#gT3').value=config.globalLevels.level3;
   const box=$('#linkList'); box.innerHTML='';
-  config.links.forEach((l,li)=>box.appendChild(linkBox(l,li)));
+  // 旧配置没有创建时间：按数组原顺序（旧→新）补时间戳，避免存量链路顺序被颠倒
+  const now=Date.now();
+  config.links.forEach((l,i)=>{if(!l.createdAt)l.createdAt=now-(config.links.length-i)*1000});
+  // 链路按创建时间倒序展示：最新添加的排在最前；传真实索引保证删除/增删从站不串位
+  config.links.slice().sort((a,b)=>b.createdAt-a.createdAt)
+    .forEach(l=>box.appendChild(linkBox(l,config.links.indexOf(l))));
 }
 function linkBox(l,li){
   const d=el('div','link-box');
@@ -104,9 +111,11 @@ function collectConfig(){
   c.globalLevels={level1:+$('#gT1').value,level2:+$('#gT2').value,level3:+$('#gT3').value};
   c.links=[];
   document.querySelectorAll('.link-box').forEach(d=>{syncLinkFromDom(d,d._link);c.links.push(d._link)});
+  // DOM 是倒序展示，保存时还原为创建时间正序，避免下次渲染顺序来回翻转
+  c.links.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   return c;
 }
-$('#addLink').onclick=()=>{config=collectConfig();config.links.push({linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:1000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
+$('#addLink').onclick=()=>{config=collectConfig();config.links.push({createdAt:Date.now(),linkId:'L'+(config.links.length+1),host:'192.168.1.',port:4001,interval:1000,timeout:1000,retries:1,mock:true,slaves:[{slave:1,deviceId:'ESD-'+(config.links.length+1)+'-1',label:'新通道'}]});renderConfig()};
 $('#saveCfg').onclick=()=>{
   config=collectConfig();
   if(!config.links.length){return hint('至少配置一条链路',true)}
@@ -119,11 +128,16 @@ $('#saveCfg').onclick=()=>{
 /* features/table.js — 总览表格与 KPI 指标 */
 function renderTable(){
   const tb=$('#tbl tbody');
+  // 在线优先，离线/未出数置后；稳定排序保留各组内原有顺序
+  const rows=devices.slice().sort((a,b)=>{
+    const ao=(a.online&&!a.waiting)?0:1, bo=(b.online&&!b.waiting)?0:1;
+    return ao-bo;
+  });
   // 复用行，增量更新
-  const ids=devices.map(d=>d.deviceId);
+  const ids=rows.map(d=>d.deviceId);
   if(tb.childElementCount!==ids.length || [...tb.children].some((tr,i)=>tr.dataset.id!==ids[i])){
     tb.innerHTML='';
-    devices.forEach(d=>{
+    rows.forEach(d=>{
       const tr=el('tr');tr.dataset.id=d.deviceId;
       tr.innerHTML=`<td><span class="ellip" title="${d.deviceId}">${d.deviceId}</span></td><td>${d.label||''}</td>
         <td class="tag-l">${d.host||''}:${d.port||''}</td><td>${d.slave||''}</td>
@@ -133,7 +147,7 @@ function renderTable(){
       tb.appendChild(tr);
     });
   }
-  devices.forEach((d,i)=>{
+  rows.forEach((d,i)=>{
     const tr=tb.children[i]; if(!tr)return;
     const vol=tr.querySelector('.vol'), st=tr.querySelector('.st');
     if(d.waiting||!d.online){vol.textContent='--';vol.style.color='var(--sub)';st.innerHTML='<span class="offline">离线</span>'}
@@ -217,10 +231,15 @@ function drawGauge(){
 /* ===== js/features/chart.js ===== */
 /* features/chart.js — 趋势曲线：XY 轴自适应 + 悬停提示 + canvas 尺寸同步 */
 
-/* 趋势曲线：XY 轴随数据自适应（仿 esd-desktop 的 yAxis.scale:true） */
+/* 趋势曲线：XY 轴随数据自适应（仿 esd-desktop 的 yAxis.scale:true）
+   整张图统一在 CSS 像素坐标系绘制：canvas 缓冲区是物理像素，先按 DPR 缩放，
+   字号/线宽/内距都用 CSS 值，跨显示比例观感一致。 */
 function drawChart(){
-  const cv=$('#chart'),ctx=cv.getContext('2d');const W=cv.width,H=cv.height;
-  ctx.clearRect(0,0,W,H);
+  const cv=$('#chart'),ctx=cv.getContext('2d');
+  const k=window.devicePixelRatio||1;
+  const W=cv.width/k, H=cv.height/k;
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.save();ctx.scale(k,k);
   const arr=chartData[selectedId]||[];
   const dev=devices.find(x=>x.deviceId===selectedId)||{};
   const lv=dev.levels||config.globalLevels;
@@ -230,6 +249,7 @@ function drawChart(){
 
   if(!selectedId||!arr.length){
     ctx.fillStyle='#5f7691';ctx.font='13px sans-serif';ctx.fillText('暂无数据',W/2-30,H/2);
+    ctx.restore();
     return;
   }
 
@@ -288,10 +308,13 @@ function drawChart(){
     ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(hx,hy,4.5,0,7);ctx.fill();
     // 气泡内容：时间 + 电压 + 等级
     const val=(p.v*1000);
-    const line1=hms(p.t), line2=(val>0?'+':'')+val.toFixed(1)+' V';
+    const line1=hms(p.t), line2=(val>0?'+':'')+fmtNum(val)+' V';
     const lvName=['正常','一级报警','二级报警','三级报警'][p.grade]||'';
-    ctx.font='11px sans-serif';
-    const w=Math.max(ctx.measureText(line1).width,ctx.measureText(line2).width,ctx.measureText(lvName).width)+20;
+    // 每行用各自的字体测量：数值是 bold 15px，统一按 11px 量会偏窄导致文字溢出框外
+    ctx.font='11px sans-serif';   const w1=ctx.measureText(line1).width;
+    ctx.font='bold 15px sans-serif'; const w2=ctx.measureText(line2).width;
+    ctx.font='10px sans-serif';   const w3=ctx.measureText(lvName).width;
+    const w=Math.max(w1,w2,w3)+36;   // 左右各 18px 内距，避免大字贴边
     const h=54;
     let bx=hx+12, by=hy-h-12;
     if(bx+w>W-6) bx=hx-w-12;   // 右侧空间不足则翻到左边
@@ -304,6 +327,7 @@ function drawChart(){
     ctx.fillStyle='#7f97b0';ctx.font='10px sans-serif';ctx.fillText(lvName,bx+10,by+41);
   }
 
+  ctx.restore();
   $('#cRange').textContent=`自适应 ${vmin.toFixed(0)} ~ ${vmax.toFixed(0)} V`;
 }
 
@@ -325,13 +349,12 @@ function fitChart(){
   const cv=$('#chart');
   function locate(e){
     const r=cv.getBoundingClientRect();
-    // CSS 显示尺寸 → canvas 内部像素坐标
-    const cx=(e.clientX-r.left)*(cv.width/r.width);
-    const cy=(e.clientY-r.top)*(cv.height/r.height);
+    // 与绘制统一使用 CSS 像素坐标（drawChart 已按 DPR 缩放上下文）
+    const cx=e.clientX-r.left, cy=e.clientY-r.top;
     const arr=chartData[selectedId]||[];
-    if(!arr.length||cx<52||cx>cv.width-16||cy<16||cy>cv.height-26){chartHover=null;return false}
+    if(!arr.length||cx<52||cx>r.width-16||cy<16||cy>r.height-26){chartHover=null;return false}
     const n=arr.length;
-    const idx=Math.round((cx-52)/(cv.width-52-16)*(n-1));
+    const idx=Math.round((cx-52)/(r.width-52-16)*(n-1));
     chartHover={x:cx,y:cy,index:Math.max(0,Math.min(n-1,idx))};
     return true;
   }
