@@ -307,17 +307,26 @@ function stopAll() {
   if (renderTimer) { clearInterval(renderTimer); renderTimer = null; }
 }
 
-// ---------- 缩放自适应 ----------
-// 主窗口按设计内容尺寸定大小：CSS 视口恒 1200×750，对应物理 1440×900，
-// 因此 125%/150%/200% 缩放下观感一致；工作区不够大时才等比收进屏幕。
+// ---------- 缩放自适应（折中方案）----------
+// 以设计物理尺寸 1440×900（1.6:1，CSS 视口 1200×750）为基准，
+// 同时保证窗口至少占工作区 80% 宽：屏幕越大窗口跟着放大，高分屏不再显得偏小；
+// 最后等比收进工作区。四档缩放下物理尺寸与占屏比一致。
 const UI_BASE_W = 1200;          // body 的设计宽度（CSS px）
 const WIN_PHYS_W = 1440, WIN_PHYS_H = 900;  // 设计物理尺寸
+const WIN_ASPECT = WIN_PHYS_W / WIN_PHYS_H; // 1.6
+const MIN_WORKAREA_RATIO = 0.8;  // 窗口最小占屏比（以工作区宽度为基准）
 function mainMetrics() {
   const d = screen.getPrimaryDisplay();
   const scale = d.scaleFactor || 1;
   const wa = d.workArea;
-  const dipW = Math.min(Math.round(WIN_PHYS_W / scale), wa.width);
-  const dipH = Math.min(Math.round(WIN_PHYS_H / scale), wa.height);
+  // 目标宽：设计尺寸与工作区 80% 取较大；高按 1.6:1 推算
+  const targetW = Math.max(Math.round(WIN_PHYS_W / scale),
+                           Math.round(wa.width * MIN_WORKAREA_RATIO));
+  const targetH = Math.round(targetW / WIN_ASPECT);
+  // 等比收缩到工作区内（超宽/超扁屏也能放下）
+  const fit = Math.min(1, wa.width / targetW, wa.height / targetH);
+  const dipW = Math.max(1, Math.round(targetW * fit));
+  const dipH = Math.max(1, Math.round(targetH * fit));
   const zoom = dipW / UI_BASE_W;
   return {
     x: wa.x + Math.round((wa.width - dipW) / 2),
