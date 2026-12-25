@@ -28,6 +28,13 @@ test('buildAnalogIoBindingsRet 汇总全部继电器并带绑定传感器', () =
   assert.strictEqual(dev.thresholdMode, 'follow-alarm-level3');
   assert.strictEqual(dev.boundSensors.length, 2);
   assert.strictEqual(dev.boundSensors[0].sensorNumber, 'ESD-01');
+  // 活动 DO 通道按绑定传感器逐条展开，sensorNumber 必须随点位身份填充，供大屏按编号匹配
+  const active = dev.bindings.filter((b) => b.channel === 1);
+  assert.strictEqual(active.length, 2);
+  assert.deepStrictEqual(active.map((b) => b.sensorNumber), ['ESD-01', 'ESD-02']);
+  assert.strictEqual(active[0].sensorName, '入口');
+  // 未使用通道保留占位条目
+  assert.strictEqual(dev.bindings.filter((b) => b.channel !== 1).length, 3);
 });
 
 test('buildAnalogIoState 输出 DO 逻辑态与原始线圈位', () => {

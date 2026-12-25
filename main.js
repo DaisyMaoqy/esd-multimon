@@ -480,7 +480,7 @@ function buildRelayContexts() {
     return {
       relay,
       fanThreshold: { startV, stopV, manualSet: relay.fanThreshold.manualSet },
-      mqtt: config.mqtt,
+      mqtt: (sensors[0] && sensors[0].mqtt) || config.mqtt,
       connected,
       sensors
     };

@@ -54,7 +54,7 @@ function envelope(msgType, machineId, requestId, now, extra = {}) {
   };
 }
 
-function buildBinding(channel, context, bound) {
+function buildBinding(channel, mqttConfig, fan, bound) {
   if (!bound) {
     return {
       channel,
@@ -65,18 +65,18 @@ function buildBinding(channel, context, bound) {
       thresholdMode: null
     };
   }
-  const mqtt = context.mqtt || {};
-  const fan = context.fanThreshold || {};
-  const thresholdMode = fan.manualSet === true ? 'manual' : 'follow-alarm-level3';
+  const mqtt = mqttConfig || {};
+  const fanCfg = fan || {};
+  const thresholdMode = fanCfg.manualSet === true ? 'manual' : 'follow-alarm-level3';
   return {
     channel,
-    sensorNumber: asTrimmed(mqtt.sensorNumber),
+    sensorNumber: asTrimmed(mqtt.sensorNumber) || asTrimmed(mqtt.deviceId),
     sensorName: sensorDisplayName(mqtt),
-    threshold: boundedThreshold(fan.startV),
-    stopThreshold: boundedThreshold(fan.stopV),
+    threshold: boundedThreshold(fanCfg.startV),
+    stopThreshold: boundedThreshold(fanCfg.stopV),
     thresholdMode,
-    startThreshold: boundedThreshold(fan.startV),
-    stopThresholdV: boundedThreshold(fan.stopV)
+    startThreshold: boundedThreshold(fanCfg.startV),
+    stopThresholdV: boundedThreshold(fanCfg.stopV)
   };
 }
 
@@ -88,8 +88,16 @@ function buildAnalogIoDevice(context) {
   const startThreshold = boundedThreshold(fan.startV);
   const stopThreshold = boundedThreshold(fan.stopV);
   const thresholdMode = fan.manualSet === true ? 'manual' : 'follow-alarm-level3';
-  const channels = [1, 2, 3, 4].map((c) => buildBinding(c, context, c === channel));
-  const boundSensors = (context.sensors || []).map((sc) => {
+  const sensors = context.sensors || [];
+  // 活动 DO 通道：每个绑定传感器一条绑定（一风机可带多传感器）；其余通道留占位条目。
+  const activeBindings = sensors.map((sc) => buildBinding(channel, sc.mqtt, fan, true));
+  const placeholders = [1, 2, 3, 4]
+    .filter((c) => c !== channel)
+    .map((c) => buildBinding(c, {}, fan, false));
+  const bindings = activeBindings.length
+    ? [...activeBindings, ...placeholders]
+    : [buildBinding(channel, context.mqtt, fan, true)];
+  const boundSensors = sensors.map((sc) => {
     const mqtt = sc.mqtt || {};
     return {
       sensorNumber: asTrimmed(mqtt.sensorNumber) || asTrimmed(sc.deviceId),
@@ -118,7 +126,7 @@ function buildAnalogIoDevice(context) {
     thresholdChannel: channel,
     startThreshold,
     stopThresholdV: stopThreshold,
-    bindings: channels,
+    bindings,
     boundSensors
   };
 }
