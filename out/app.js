@@ -408,14 +408,15 @@ $('#addLink').onclick=()=>{
   config.links.push({createdAt:Date.now(),linkId:'L'+n,host,port:nextPortForHost(host),interval:1000,timeout:2000,retries:1,mock:true,slaves:[{slave:1,label:'',deviceId:''}]});
   renderConfig();
 };
-$('#saveCfg').onclick=()=>{
+document.querySelectorAll('.js-save-cfg').forEach(btn=>btn.onclick=()=>{
   if(!validateConfigForm()) return;   // 具体错误已由各校验分支提示并标红
   config=collectConfig();
   if(!config.links.length){return hint('至少配置一条链路',true)}
   api.setConfig(config);
-  $('#cfgMsg').textContent='已保存'+(collecting?'（采集中已热重启链路）':'');
+  const msg='已保存'+(collecting?'（采集中已热重启链路）':'');
+  document.querySelectorAll('.js-cfg-msg').forEach(el=>el.textContent=msg);
   hint('配置已保存');
-};
+});
 
 /* ===== js/features/table.js ===== */
 /* features/table.js — 总览表格与 KPI 指标 */

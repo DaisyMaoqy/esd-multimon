@@ -24,6 +24,8 @@
   <div class="tabs">
     <div class="tab active" data-v="mon">实时监控</div>
     <div class="tab" data-v="cfg">串口服务器配置</div>
+    <div class="tab" data-v="relay">继电器 / 风机</div>
+    <div class="tab" data-v="mqtt">MQTT 上报</div>
   </div>
 
   <!-- 监控视图 -->
@@ -77,15 +79,31 @@
     <div class="cfg-sec link-sec">
       <h3>串口服务器链路 <button class="btn sm" id="addLink">＋ 添加链路</button></h3>
       <div id="linkList"></div>
-      <div class="muted" style="flex:none;margin-top:8px">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。</div>
+      <div class="muted" style="flex:none;margin-top:8px">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。从站「联动」绑定在继电器/风机页配置的继电器。</div>
     </div>
 
+    <div class="cfg-sec savebar" style="display:flex;gap:12px;align-items:center">
+      <button class="btn primary js-save-cfg">💾 保存配置</button>
+      <span class="muted js-cfg-msg"></span>
+    </div>
+  </div>
+
+  <!-- 继电器 / 风机池视图 -->
+  <div class="view" id="v-relay">
     <div class="cfg-sec" id="relaySec">
       <h3>继电器 / 风机池 <button class="btn sm" id="addRelay">＋ 添加继电器</button></h3>
       <div id="relayList"></div>
       <div class="muted" style="flex:none;margin-top:8px">说明：一台继电器/风机一条，可被一个或多个传感器绑定；启停阈值挂在风机上，跟随三级报警线或独立设置。继电器 IP 独立于采集链路，可能跨串口服务器。</div>
     </div>
 
+    <div class="cfg-sec savebar" style="display:flex;gap:12px;align-items:center">
+      <button class="btn primary js-save-cfg">💾 保存配置</button>
+      <span class="muted js-cfg-msg"></span>
+    </div>
+  </div>
+
+  <!-- MQTT 上报视图 -->
+  <div class="view" id="v-mqtt">
     <div class="cfg-sec" id="mqttSec">
       <h3>MQTT 上报 <label class="checkbox"><input type="checkbox" data-k="enabled">启用上报</label>
         <span class="muted" id="mqttState"></span>
@@ -114,9 +132,9 @@
       <div class="muted" id="mqttStat" style="flex:none"></div>
     </div>
 
-    <div class="cfg-sec" style="display:flex;gap:12px;align-items:center">
-      <button class="btn primary" id="saveCfg">💾 保存配置</button>
-      <span class="muted" id="cfgMsg"></span>
+    <div class="cfg-sec savebar" style="display:flex;gap:12px;align-items:center">
+      <button class="btn primary js-save-cfg">💾 保存配置</button>
+      <span class="muted js-cfg-msg"></span>
     </div>
   </div>
 

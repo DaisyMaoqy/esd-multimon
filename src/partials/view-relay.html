@@ -1,0 +1,13 @@
+  <!-- 继电器 / 风机池视图 -->
+  <div class="view" id="v-relay">
+    <div class="cfg-sec" id="relaySec">
+      <h3>继电器 / 风机池 <button class="btn sm" id="addRelay">＋ 添加继电器</button></h3>
+      <div id="relayList"></div>
+      <div class="muted" style="flex:none;margin-top:8px">说明：一台继电器/风机一条，可被一个或多个传感器绑定；启停阈值挂在风机上，跟随三级报警线或独立设置。继电器 IP 独立于采集链路，可能跨串口服务器。</div>
+    </div>
+
+    <div class="cfg-sec savebar" style="display:flex;gap:12px;align-items:center">
+      <button class="btn primary js-save-cfg">💾 保存配置</button>
+      <span class="muted js-cfg-msg"></span>
+    </div>
+  </div>
