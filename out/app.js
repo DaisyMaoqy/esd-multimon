@@ -177,6 +177,7 @@ function renderMqtt(){
   set('host',m.host); set('port',m.port); set('username',m.username); set('password',m.password);
   set('publishTopic',m.publishTopic); set('subscribeTopic',m.subscribeTopic); set('qos',m.qos);
   set('retain',m.retain); set('publishIntervalMs',m.publishIntervalMs);
+  set('ioPollIntervalMs',m.ioPollIntervalMs);
   set('publishStatus',m.publishStatus); set('reportAlarmLevels',m.reportAlarmLevels);
 }
 function collectMqtt(){
@@ -185,7 +186,7 @@ function collectMqtt(){
   sec.querySelectorAll('[data-k]').forEach(inp=>{
     const k=inp.dataset.k;
     if(inp.type==='checkbox') m[k]=inp.checked;
-    else if(k==='port'||k==='qos'||k==='publishIntervalMs') m[k]=parseInt(inp.value,10)||0;
+    else if(k==='port'||k==='qos'||k==='publishIntervalMs'||k==='ioPollIntervalMs') m[k]=parseInt(inp.value,10)||0;
     else m[k]=inp.value;
   });
   config.mqtt=m;
