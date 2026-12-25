@@ -66,6 +66,20 @@ function validateConfigForm(){
     }
     used.set(key,box.querySelector('[data-k="linkId"]').value||'另一链路');
   }
+  // 继电器 / 风机池：启用项必填 IP；编号唯一
+  const relayIds=new Map();
+  for(const box of document.querySelectorAll('#relayList .relay-box')){
+    const g=k=>box.querySelector(`[data-k="${k}"]`);
+    const on=g('enabled').checked;
+    const rid=(g('relayId').value.trim())||'未命名';
+    if(relayIds.has(rid)){ hint('继电器编号重复：'+rid,g('relayId').focus()); return false; }
+    relayIds.set(rid,true);
+    if(!on) continue;
+    const host=g('host').value.trim();
+    if(!host){ hint('继电器【'+rid+'】启用时必须填写 IP',true); g('host').focus(); return false; }
+    const hostMsg=cfgValidationMessage(g('host'));
+    if(hostMsg){ hint(hostMsg,true); g('host').focus(); return false; }
+  }
   // 阈值递增：全局 + 每个勾选了独立阈值的从站
   const groups=[{name:'全局阈值',t1:$('#gT1'),t2:$('#gT2'),t3:$('#gT3')}];
   document.querySelectorAll('#linkList .slave-row').forEach((row,i)=>{
@@ -104,6 +118,7 @@ function renderConfig(){
   $('#gT2').value=config.globalLevels.level2;
   $('#gT3').value=config.globalLevels.level3;
   renderMqtt();
+  renderRelays();
   const box=$('#linkList'); box.innerHTML='';
   // 旧配置没有创建时间：按数组原顺序（旧→新）补时间戳，避免存量链路顺序被颠倒
   const now=Date.now();
@@ -139,6 +154,76 @@ function collectMqtt(){
   });
   config.mqtt=m;
 }
+
+/* ---- 继电器 / 风机池 ---- */
+function relayOptions(selected){
+  return '<option value="">不绑定</option>' + (config.relays||[])
+    .map(r=>`<option value="${r.relayId}" ${r.relayId===selected?'selected':''}>${r.relayId}</option>`).join('');
+}
+function renderRelays(){
+  const list=$('#relayList'); if(!list) return;
+  list.innerHTML='';
+  (config.relays||[]).forEach((r,i)=>list.appendChild(relayBox(r,i)));
+}
+function relayBox(r,ri){
+  const ft=r.fanThreshold||{startV:1500,stopV:1200,manualSet:false};
+  const d=el('div','relay-box');
+  d.innerHTML=`
+    <div class="relay-head">
+      <label class="muted">编号</label><input type="text" data-k="relayId" maxlength="32" value="${r.relayId}" style="width:64px">
+      <label class="checkbox"><input type="checkbox" data-k="enabled" ${r.enabled!==false?'checked':''}>启用</label>
+      <label class="muted">IP</label><input type="text" data-k="host" data-ip="true" maxlength="45" value="${r.host||''}" placeholder="192.168.1.233">
+      <label class="muted">端口</label><input type="number" data-k="port" min="1" max="65535" value="${r.port}" style="width:70px">
+      <label class="muted">从站</label><input type="number" data-k="slaveId" min="1" max="247" value="${r.slaveId}" style="width:56px">
+      <label class="muted">DO路</label><input type="number" data-k="doIndex" min="1" max="4" value="${r.doIndex}" style="width:56px">
+      <label class="checkbox"><input type="checkbox" data-k="invertLogic" ${r.invertLogic?'checked':''}>常闭反转</label>
+      <button class="btn sm rmRelay">删除</button>
+    </div>
+    <div class="relay-body">
+      <label class="muted">超时ms</label><input type="number" data-k="connectTimeout" min="200" max="60000" value="${r.connectTimeout}" style="width:80px">
+      <label class="muted">重连ms</label><input type="number" data-k="reconnectMs" min="1000" max="600000" value="${r.reconnectMs}" style="width:80px">
+      <label class="checkbox"><input type="checkbox" data-k="manualSet" ${ft.manualSet?'checked':''}>独立阈值</label>
+      <label class="muted">启动V</label><input type="number" data-k="startV" min="1" max="3000" value="${ft.startV}" ${ft.manualSet?'':'disabled'} style="width:76px">
+      <label class="muted">停止V</label><input type="number" data-k="stopV" min="1" max="3000" value="${ft.stopV}" ${ft.manualSet?'':'disabled'} style="width:76px">
+    </div>`;
+  d.querySelector('.rmRelay').onclick=()=>{config.relays.splice(ri,1);renderRelays();renderConfig();};
+  const manualChk=d.querySelector('[data-k="manualSet"]');
+  const toggle=()=>{const on=manualChk.checked;d.querySelector('[data-k="startV"]').disabled=!on;d.querySelector('[data-k="stopV"]').disabled=!on;};
+  manualChk.onchange=toggle;
+  d._relay=r;
+  return d;
+}
+function collectRelays(){
+  const boxes=document.querySelectorAll('#relayList .relay-box');
+  const out=[];
+  boxes.forEach((box,i)=>{
+    const g=k=>box.querySelector(`[data-k="${k}"]`);
+    const manual=g('manualSet').checked;
+    out.push({
+      relayId:(g('relayId').value.trim())||('R'+(i+1)),
+      enabled:g('enabled').checked,
+      host:g('host').value.trim(),
+      port:parseInt(g('port').value,10)||3022,
+      slaveId:parseInt(g('slaveId').value,10)||1,
+      doIndex:parseInt(g('doIndex').value,10)||1,
+      invertLogic:g('invertLogic').checked,
+      connectTimeout:parseInt(g('connectTimeout').value,10)||3000,
+      reconnectMs:parseInt(g('reconnectMs').value,10)||5000,
+      fanThreshold:{
+        manualSet:manual,
+        startV:parseInt(g('startV').value,10)||1500,
+        stopV:parseInt(g('stopV').value,10)||1200
+      }
+    });
+  });
+  config.relays=out;
+}
+$('#addRelay').onclick=()=>{
+  config.relays=config.relays||[];
+  const n=config.relays.length+1;
+  config.relays.push({relayId:'R'+n,enabled:true,host:'',port:3022,slaveId:1,doIndex:1,invertLogic:true,connectTimeout:3000,reconnectMs:5000,fanThreshold:{startV:1500,stopV:1200,manualSet:false}});
+  renderRelays();
+};
 function updateMqttStatus(s){
   if(!s) return;
   const st=$('#mqttState'), stat=$('#mqttStat');
@@ -211,6 +296,7 @@ function slaveRow(l,li,s,si){
     <label class="muted">从站</label><input type="number" class="lv-in" data-k="slave" data-field="${tag} 从站地址" data-required="true" data-digits="3" min="1" max="247" value="${s.slave}">
     <input type="text" class="nm" data-k="label" data-field="${tag} 点位名称" data-required="true" maxlength="64" value="${s.label||''}" placeholder="点位名称">
     <input type="text" data-k="deviceId" data-field="${tag} 通道ID" data-required="true" value="${s.deviceId||''}" placeholder="通道ID" style="width:96px">
+    <label class="muted">联动</label><select data-k="relayId" class="relaySel">${relayOptions(s.relayId||'')}</select>
     <label class="checkbox"><input type="checkbox" class="indChk" ${hasLv?'checked':''}>独立阈值</label>
     <span class="lvSet" style="${hasLv?'':'display:none'}">
       <input type="number" class="lv-in" data-k="t1" data-field="${tag} 一级阈值" data-required="true" data-digits="4" min="1" max="3000" value="${hasLv?s.levels.level1:config.globalLevels.level1}">
@@ -247,8 +333,7 @@ function syncLinkFromDom(container,l){
       slave:parseInt(g('slave').value,10)||1,
       label:g('label').value,
       deviceId:g('deviceId').value,
-      // 联动绑定与身份字段尚未在界面编辑，先原样保留，防止保存时被清空
-      relayId:old.relayId||'',
+      relayId:g('relayId').value||'',
       identity:old.identity||null
     };
     if(r.querySelector('.indChk').checked){
@@ -262,7 +347,9 @@ function collectConfig(){
   const c=JSON.parse(JSON.stringify(config));
   c.globalLevels={level1:+$('#gT1').value,level2:+$('#gT2').value,level3:+$('#gT3').value};
   collectMqtt();
+  collectRelays();
   c.mqtt=JSON.parse(JSON.stringify(config.mqtt));
+  c.relays=JSON.parse(JSON.stringify(config.relays||[]));
   c.links=[];
   document.querySelectorAll('.link-box').forEach(d=>{syncLinkFromDom(d,d._link);c.links.push(d._link)});
   // DOM 是倒序展示，保存时还原为创建时间正序，避免下次渲染顺序来回翻转

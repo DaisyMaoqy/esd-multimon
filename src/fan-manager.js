@@ -41,6 +41,7 @@ class FanManager {
     this.onEvent = typeof opts.onEvent === 'function' ? opts.onEvent : () => {};
     this.onCommand = typeof opts.onCommand === 'function' ? opts.onCommand : () => {};
     this.onNotice = typeof opts.onNotice === 'function' ? opts.onNotice : () => {};
+    this.onIoState = typeof opts.onIoState === 'function' ? opts.onIoState : () => {};
 
     /** @type {Map<string, Unit>} */
     this.units = new Map();
@@ -310,6 +311,7 @@ class FanManager {
       });
       unit.lastHwSnapshot = hw;
       this.onState(unit.relayId, unit.controller.getState(), hw);
+      this.onIoState(unit.relayId, r, unit.transport && unit.transport.connected === true);
 
       if (!hw.stale) {
         this._reconcileStop(unit, hw);

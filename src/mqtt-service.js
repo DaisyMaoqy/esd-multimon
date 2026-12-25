@@ -140,6 +140,10 @@ function createMqttService(options = {}) {
       setStatus('connected', { error: '' });
       safeLog(logger, 'info', 'MQTT 已连接', { host: cfg.host, port: cfg.port, clientId: getSnapshot().clientId });
       flushQueue();
+      if (cfg.subscribeTopic) {
+        try { mqttClient.subscribe(cfg.subscribeTopic, { qos: cfg.qos || 0 }, () => {}); }
+        catch (_) { /* 订阅失败不阻断采集，等待重连 */ }
+      }
     });
     mqttClient.on('reconnect', () => { if (!stopping) setStatus('reconnecting', { error: lastError }); });
     mqttClient.on('error', (err) => {

@@ -23,3 +23,7 @@ input[type=text]{width:150px}
 .slave-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 8px;border-top:1px dashed #22394f;font-size:12.5px}
 .slave-row .nm{width:120px}
 .lv-in{width:56px}
+.relay-box{border:1px solid #24405c;border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--panel2)}
+.relay-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px}
+.relay-body{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.relaySel{min-width:96px}

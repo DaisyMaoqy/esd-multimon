@@ -17,6 +17,10 @@ const { ModbusTcpLink, MockLink } = require('./src/modbus-link');
 const { gradeByVoltage, normalizeLevels, deriveFanStopV, ALARM_V_MAX, THRESHOLDS, LEVEL_NAMES, LEVEL_COLORS } = require('./src/esd-rules');
 const { createMqttService, testMqttConnection } = require('./src/mqtt-service');
 const { buildSensorData, buildSensorStat } = require('./src/mqtt-payload');
+const {
+  buildAnalogIoState, buildAnalogIoBindingsRet, buildSensorConfigRet, buildMqttConfigReports
+} = require('./src/mqtt-io-payload');
+const { createMqttCommandRouter } = require('./src/mqtt-command-router');
 const { FanManager } = require('./src/fan-manager');
 
 let win = null;
@@ -368,10 +372,18 @@ function ensureMqttService() {
   return mqttService;
 }
 
+function attachMqttSubscription() {
+  if (!mqttService) return;
+  // 订阅主题由服务在 connect 事件内自动注册，这里只挂命令消息处理器
+  mqttService.setMessageHandler(handleMqttCommand);
+}
+
 async function startMqtt() {
   if (!config.mqtt.enabled) { broadcastMqttStatus(); return; }
   ensureMqttService();
   try { await mqttService.start(); } catch (_) { /* 自动重连兜底，不影响采集 */ }
+  attachMqttSubscription();
+  publishMqttConfigReports();
   broadcastMqttStatus();
 }
 
@@ -379,7 +391,12 @@ async function restartMqtt() {
   if (mqttPublishTimer) { clearTimeout(mqttPublishTimer); mqttPublishTimer = null; }
   mqttPending.clear();
   if (mqttService) { try { await mqttService.stop(); } catch (_) { /* ignore */ } mqttService = null; }
-  if (config.mqtt.enabled) { ensureMqttService(); try { await mqttService.start(); } catch (_) { /* ignore */ } }
+  if (config.mqtt.enabled) {
+    ensureMqttService();
+    try { await mqttService.start(); } catch (_) { /* ignore */ }
+    attachMqttSubscription();
+    publishMqttConfigReports();
+  }
   broadcastMqttStatus();
 }
 
@@ -417,6 +434,91 @@ function publishMqttStat(code, meta, error) {
   const eff = effectiveMqttConfig(identity);
   const payload = buildSensorStat(code, eff, { sensorNumber: identity.sensorNumber, error: error || '' });
   mqttService.publish(config.mqtt.publishTopic, payload);
+}
+
+// ---------- IO 绑定 / 状态 / 配置快照上下文 ----------
+function buildRelayContexts() {
+  // 按 relayId 聚合绑定到同一台风机的传感器（一对一 / 一风机带多传感器）
+  const byRelay = new Map();
+  for (const s of allSlaves(config)) {
+    if (!s.relayId) continue;
+    if (!byRelay.has(s.relayId)) byRelay.set(s.relayId, []);
+    byRelay.get(s.relayId).push(s);
+  }
+  return (config.relays || []).map((relay) => {
+    const unit = fanManager && fanManager.units.get(relay.relayId);
+    const startV = unit ? unit.controller.config.startV : relay.fanThreshold.startV;
+    const stopV = unit ? unit.controller.config.stopV : relay.fanThreshold.stopV;
+    const connected = !!(unit && unit.transport && unit.transport.connected === true);
+    const bound = byRelay.get(relay.relayId) || [];
+    const sensors = bound.map((b) => ({
+      mqtt: Object.assign({}, config.mqtt, b.identity),
+      label: b.label,
+      deviceId: b.deviceId
+    }));
+    return {
+      relay,
+      fanThreshold: { startV, stopV, manualSet: relay.fanThreshold.manualSet },
+      mqtt: config.mqtt,
+      connected,
+      sensors
+    };
+  });
+}
+
+function buildSensorContexts() {
+  return allSlaves(config).map((s) => {
+    const eff = Object.assign({}, config.mqtt, s.identity);
+    return {
+      mqtt: eff,
+      conn: { connType: 'tcp' },
+      endpoint: { ip: s.host, port: s.port },
+      alarmLevels: s.levels || config.globalLevels
+    };
+  });
+}
+
+function publishAnalogIoState(relayId, readResult, connected) {
+  if (!config.mqtt.enabled || !mqttService || config.mqtt.reportIoState === false) return;
+  const relay = (config.relays || []).find((r) => r.relayId === relayId);
+  if (!relay) return;
+  const source = readResult && readResult.cached && typeof readResult.cached === 'object'
+    ? readResult.cached : (readResult || {});
+  const message = buildAnalogIoState({
+    machineId: config.mqtt.machineId,
+    relay,
+    connected: connected === true,
+    do: [source.do1, source.do2, source.do3, source.do4],
+    rawCoilMask: Number.isInteger(source.mask) ? source.mask : null
+  });
+  mqttService.publish(config.mqtt.publishTopic, message);
+}
+
+function publishMqttConfigReports() {
+  if (!config.mqtt.enabled || !mqttService || !config.mqtt.publishTopic) return;
+  const messages = buildMqttConfigReports({
+    machineId: config.mqtt.machineId,
+    mqtt: config.mqtt,
+    relayContexts: buildRelayContexts(),
+    sensorContexts: buildSensorContexts()
+  });
+  for (const message of messages) {
+    try { mqttService.publish(config.mqtt.publishTopic, message); } catch (e) { /* 快照失败不影响采集 */ }
+  }
+}
+
+function handleMqttCommand(topic, payload) {
+  if (!config.mqtt.enabled || !mqttService) return;
+  const router = createMqttCommandRouter({
+    machineId: config.mqtt.machineId,
+    getConfig: () => config.mqtt,
+    getRelayContexts: buildRelayContexts,
+    getSensorContexts: buildSensorContexts
+  });
+  try {
+    const responses = router(topic, payload);
+    for (const resp of responses) mqttService.publish(config.mqtt.publishTopic, resp);
+  } catch (e) { /* 命令处理异常不抛进采集主流程 */ }
 }
 
 /** 按 publishIntervalMs 节流：保留每路最新帧，到点统一发布。 */
@@ -458,7 +560,8 @@ function ensureFanManager() {
     onState: (relayId, state, hw) => sendToRenderer('fan-state', { relayId, state, hw }),
     onCommand: (relayId, entry) => sendToRenderer('fan-command', { relayId, entry }),
     onEvent: (relayId, event, state) => sendToRenderer('fan-event', { relayId, event, state }),
-    onNotice: (relayId, msg, level) => { if (level === 'error') sendToRenderer('app-error', msg); }
+    onNotice: (relayId, msg, level) => { if (level === 'error') sendToRenderer('app-error', msg); },
+    onIoState: (relayId, r, connected) => publishAnalogIoState(relayId, r, connected)
   });
   return fanManager;
 }
@@ -700,6 +803,18 @@ function pushFloat(devicesArr, linksArr) {
   if (!worstDev && online.length) {
     worstDev = online.reduce((a, b) => Math.abs(b.value) > Math.abs(a.value) ? b : a);
   }
+  // 风机运行汇总：运行/待机/故障（按继电器粒度）
+  const fanSum = { total: 0, running: 0, standby: 0, fault: 0 };
+  if (fanManager) {
+    const states = fanManager.getAllStates();
+    const RUNNING = ['ON', 'MANUAL_ON', 'START_PENDING', 'STOP_PENDING'];
+    for (const st of Object.values(states)) {
+      fanSum.total++;
+      if (st.state === 'FAULT') fanSum.fault++;
+      else if (RUNNING.includes(st.state)) fanSum.running++;
+      else fanSum.standby++;
+    }
+  }
   floatWin.webContents.send('float-multi', {
     total: devicesArr.length,
     onlineCount: online.length,
@@ -710,6 +825,7 @@ function pushFloat(devicesArr, linksArr) {
     worstValue: worstDev ? worstDev.value : null,
     color: LEVEL_COLORS[worst],
     links: linksArr.map(l => ({ linkId: l.linkId, connected: l.connected })),
+    fan: fanSum,
     ts: Date.now()
   });
 }
@@ -792,6 +908,7 @@ ipcMain.on('set-config', (e, cfg) => {
   sendToRenderer('config', config);
   void restartMqtt();                    // MQTT 配置按新值热重启客户端
   ensureFanManager().rebuild(config.relays, config.globalLevels);  // 继电器池按新配置重建
+  publishMqttConfigReports();
   if (wasCollecting) startAll(config);   // 采集中改配置 -> 平滑重启链路
 });
 ipcMain.on('collect-start', (e, opt) => {
