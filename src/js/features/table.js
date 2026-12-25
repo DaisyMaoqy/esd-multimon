@@ -15,7 +15,7 @@ function renderTable(){
       tr.innerHTML=`<td><span class="ellip" title="${d.deviceId}">${d.deviceId}</span></td><td>${d.label||''}</td>
         <td class="tag-l">${d.host||''}:${d.port||''}</td><td>${d.slave||''}</td>
         <td class="vol"></td><td class="st"></td><td class="tp"></td>
-        <td class="hm"></td><td class="rw"></td><td class="tm muted"></td>`;
+        <td class="hm"></td><td class="fan"></td><td class="tm muted"></td>`;
       tr.onclick=()=>selectDevice(d.deviceId);
       tb.appendChild(tr);
     });
@@ -31,10 +31,21 @@ function renderTable(){
     }
     tr.querySelector('.tp').textContent=d.temperature!=null?d.temperature:'-';
     tr.querySelector('.hm').textContent=d.humidity!=null?d.humidity:'-';
-    tr.querySelector('.rw').textContent=d.raw!=null?d.raw:'-';
+    tr.querySelector('.fan').innerHTML=fanCell(d);
     tr.querySelector('.tm').textContent=d.date?d.date.split(' ')[1]||d.date:'';
     if(d.deviceId===selectedId)tr.classList.add('sel');else tr.classList.remove('sel');
   });
+}
+
+// 风机状态分类：未联动 / 待机 / 离线 / 运行 / 故障
+function fanCell(d){
+  if(!d.relayId) return '<span class="fan-tag none">—</span>';
+  const f=fanStates[d.relayId];
+  if(!f) return '<span class="fan-tag idle">待机</span>';
+  if(f.connected===false) return '<span class="fan-tag offline">离线</span>';
+  if(f.state==='FAULT') return '<span class="fan-tag fault">故障</span>';
+  if(['ON','MANUAL_ON','START_PENDING','STOP_PENDING'].includes(f.state)) return '<span class="fan-tag run">运行</span>';
+  return '<span class="fan-tag idle">待机</span>';
 }
 function updateKpis(){
   const on=devices.filter(d=>d.online&&!d.waiting);

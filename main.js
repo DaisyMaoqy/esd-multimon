@@ -651,7 +651,7 @@ function flushRender() {
     const st = devices.get(meta.deviceId);
     snapshot.push(st || {
       deviceId: meta.deviceId, label: meta.label, linkId: meta.linkId,
-      host: meta.host, port: meta.port, slave: meta.slave,
+      host: meta.host, port: meta.port, slave: meta.slave, relayId: meta.relayId || '',
       value: null, temperature: null, humidity: null, raw: null,
       grade: 0, gradeName: '', color: '#3a4a5a', online: false, waiting: true
     });

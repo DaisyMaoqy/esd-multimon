@@ -11,3 +11,9 @@ table.grid tbody tr.sel{background:#123049;box-shadow:inset 3px 0 0 var(--brand)
 .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;color:#04121c}
 .offline{color:#7b8a9a;font-style:italic}
 .tag-l{color:var(--sub);font-size:11px}
+.fan-tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600}
+.fan-tag.run{color:#28d17c;background:rgba(40,209,124,.14)}
+.fan-tag.idle{color:#7f97b0;background:rgba(127,151,176,.14)}
+.fan-tag.offline{color:#7b8a9a;background:rgba(123,138,154,.12)}
+.fan-tag.fault{color:#ff6273;background:rgba(255,98,115,.16)}
+.fan-tag.none{color:#5f7691}

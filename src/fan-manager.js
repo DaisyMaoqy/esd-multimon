@@ -102,7 +102,7 @@ class FanManager {
         if (unit.testHoldOn && state.state !== 'OFF' && state.state !== 'START_PENDING') {
           unit.testHoldOn = false;
         }
-        this.onState(relayId, state, unit.lastHwSnapshot);
+        this.onState(relayId, this._withConnected(unit, state), unit.lastHwSnapshot);
       },
       onEvent: (event, state) => this.onEvent(relayId, event, state)
     });
@@ -237,7 +237,7 @@ class FanManager {
     if (!unit) return null;
     unit.testHoldOn = false;
     const state = unit.controller.setMode(mode);
-    this.onState(relayId, state, unit.lastHwSnapshot);
+    this.onState(relayId, this._withConnected(unit, state), unit.lastHwSnapshot);
     return state;
   }
 
@@ -247,14 +247,17 @@ class FanManager {
     const result = unit.controller.test(action);
     // 点动开保持：state 仍是 OFF，用 testHoldOn 豁免对账补停
     if (result && result.ok !== false) unit.testHoldOn = (action === 'on');
-    this.onState(relayId, unit.controller.getState(), unit.lastHwSnapshot);
+    this.onState(relayId, this._withConnected(unit, unit.controller.getState()), unit.lastHwSnapshot);
     return result;
   }
 
   getState(relayId) {
     const unit = this.units.get(relayId);
     if (!unit) return null;
-    return Object.assign({}, unit.controller.getState(), { jogHold: unit.testHoldOn });
+    return Object.assign({}, unit.controller.getState(), {
+      jogHold: unit.testHoldOn,
+      connected: this._isConnected(unit)
+    });
   }
 
   getAllStates() {
@@ -262,10 +265,21 @@ class FanManager {
     for (const [relayId, unit] of this.units) {
       out[relayId] = Object.assign({}, unit.controller.getState(), {
         jogHold: unit.testHoldOn,
-        boundDeviceIds: [...unit.bound.keys()]
+        boundDeviceIds: [...unit.bound.keys()],
+        connected: this._isConnected(unit)
       });
     }
     return out;
+  }
+
+  _isConnected(unit) {
+    if (!unit.transport) return true;            // 模拟执行器视为在线
+    if (unit.transport.simulated) return true;
+    return unit.transport.connected === true;
+  }
+
+  _withConnected(unit, state) {
+    return Object.assign({}, state, { connected: this._isConnected(unit) });
   }
 
   // ---------- 硬件对账轮询 ----------
@@ -296,7 +310,7 @@ class FanManager {
       // 模拟执行器无硬件状态
       const hw = { ok: false, simulated: true, stale: false, expectedOn, pendingManual, mismatch: false, error: '模拟模式无硬件状态' };
       unit.lastHwSnapshot = hw;
-      this.onState(unit.relayId, unit.controller.getState(), hw);
+      this.onState(unit.relayId, this._withConnected(unit, unit.controller.getState()), hw);
       return;
     }
 
@@ -310,7 +324,7 @@ class FanManager {
         lastStopReconcileAt: unit.lastStopAt
       });
       unit.lastHwSnapshot = hw;
-      this.onState(unit.relayId, unit.controller.getState(), hw);
+      this.onState(unit.relayId, this._withConnected(unit, unit.controller.getState()), hw);
       this.onIoState(unit.relayId, r, unit.transport && unit.transport.connected === true);
 
       if (!hw.stale) {

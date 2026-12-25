@@ -23,3 +23,9 @@ api.onNotice&&api.onNotice(n=>hint(n.msg, n.level==='warn'));
 api.onCsvInfo(d=>{$('#csvName').textContent=pathName(d.file)});
 api.onCsvDone(d=>{$('#csvName').textContent=pathName(d.file);$('#csvCount').textContent=d.count;hint(`采集结束，已保存 ${d.count} 条 → ${pathName(d.file)}`)});
 api.onTestResult(r=>{hint(`${r.host}:${r.port} ${r.ok?'✓ 连接成功':'✗ '+r.msg}`,!r.ok)});
+
+// 风机状态：启动拉取全量，之后按广播增量更新
+(async()=>{ try{ fanStates=(await api.getAllFanStates())||{}; renderTable(); }catch(_){} })();
+api.onFanState(p=>{
+  if(p&&p.relayId){ fanStates[p.relayId]=Object.assign({},fanStates[p.relayId],p.state); renderTable(); }
+});

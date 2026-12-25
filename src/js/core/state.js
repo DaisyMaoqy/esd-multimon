@@ -10,6 +10,7 @@ let chartData = {};      // deviceId -> [{t,v,grade}]
 const MAXPT = 60;
 let lastBeep = {};       // deviceId -> ts
 let chartHover=null;   // 悬停点：{x,y,index}，CSS 像素坐标
+let fanStates = {};     // relayId -> 风机状态快照（state/connected/...）
 
 function $(s){return document.querySelector(s)}
 function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
