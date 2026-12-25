@@ -15,7 +15,9 @@
     "appId": "com.zkfl.esdmultimon",
     "productName": "多路静电传感器监测工具",
     "asar": false,
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "**/*",
       "!dist/**",
@@ -26,7 +28,14 @@
     ],
     "win": {
       "signAndEditExecutable": false,
-      "target": [ { "target": "nsis", "arch": ["x64"] } ],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "artifactName": "esd-multimon-setup-${version}.${ext}"
     },
     "nsis": {
@@ -35,7 +44,9 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "installerLanguages": ["zh_CN"],
+      "installerLanguages": [
+        "zh_CN"
+      ],
       "language": "2052"
     }
   },
@@ -43,5 +54,7 @@
     "electron": "28.3.3",
     "electron-builder": "^24.13.3"
   },
-  "dependencies": {}
+  "dependencies": {
+    "mqtt": "^5.18.1"
+  }
 }

@@ -195,7 +195,15 @@ function syncLinkFromDom(container,l){
   const newSlaves=[];
   rows.forEach(r=>{
     const g=(k)=>r.querySelector(`[data-k="${k}"]`);
-    const s={slave:parseInt(g('slave').value,10)||1,label:g('label').value,deviceId:g('deviceId').value};
+    const old=r._slave||{};
+    const s={
+      slave:parseInt(g('slave').value,10)||1,
+      label:g('label').value,
+      deviceId:g('deviceId').value,
+      // 联动绑定与身份字段尚未在界面编辑，先原样保留，防止保存时被清空
+      relayId:old.relayId||'',
+      identity:old.identity||null
+    };
     if(r.querySelector('.indChk').checked){
       s.levels={level1:+g('t1').value,level2:+g('t2').value,level3:+g('t3').value};
     }

@@ -7,13 +7,26 @@
 const THRESHOLDS = Object.freeze({
   level1: 500,
   level2: 1000,
-  level3: 1500
+  level3: 1500,
+  fanStart: 1500,
+  fanStop: 1200
 });
 
 const LEVEL_NAMES = Object.freeze(['正常', '一级报警', '二级报警', '三级报警']);
 const LEVEL_COLORS = Object.freeze(['#00d9ff', '#ffd23f', '#ff9f40', '#ff6273']);
 
 const ALARM_V_MAX = 3000;   // ±3000V 量程上限
+
+// 风机停止线相对启动线的迟滞：出厂 1500−1200=300V，避免启动/停止线过近造成反复启停振荡。
+const FAN_STOP_HYSTERESIS = THRESHOLDS.level3 - THRESHOLDS.fanStop;
+
+/** 由启动线派生停止线：恒满足 1 ≤ stopV < startV，迟滞 300V（封顶出厂停止线）。 */
+function deriveFanStopV(startV) {
+  const s = Number(startV);
+  if (!Number.isFinite(s) || s <= 1) return 1;
+  const stop = Math.min(THRESHOLDS.fanStop, s - FAN_STOP_HYSTERESIS);
+  return Math.max(1, Math.min(stop, s - 1));
+}
 
 /** 把用户输入规范化为 t1<t2<t3 且都在 [1,3000] 内 */
 function normalizeLevels(o, fallback) {
@@ -57,6 +70,7 @@ function gradeByVoltage(valueKV, levels) {
 module.exports = {
   gradeByVoltage,
   normalizeLevels,
+  deriveFanStopV,
   THRESHOLDS,
   LEVEL_NAMES,
   LEVEL_COLORS,

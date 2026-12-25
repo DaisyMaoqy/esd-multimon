@@ -13,7 +13,7 @@ const { app, BrowserWindow, ipcMain, screen, Menu, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { ModbusTcpLink, MockLink } = require('./src/modbus-link');
-const { gradeByVoltage, normalizeLevels, THRESHOLDS, LEVEL_NAMES, LEVEL_COLORS } = require('./src/esd-rules');
+const { gradeByVoltage, normalizeLevels, deriveFanStopV, ALARM_V_MAX, THRESHOLDS, LEVEL_NAMES, LEVEL_COLORS } = require('./src/esd-rules');
 
 let win = null;
 let floatWin = null;
@@ -43,9 +43,48 @@ function csvBaseDir() {
 function pad(n, len) { return String(n).padStart(len || 2, '0'); }
 
 // ---------- 配置：默认示例 + 读写 ----------
+const DEFAULT_MQTT_CONFIG = {
+  enabled: false,
+  protocol: 'mqtt',                 // mqtt | mqtts
+  host: '',
+  port: 1883,
+  clientId: '',                     // 留空时由主进程按机器名/设备号生成
+  machineId: 'machine-001',
+  username: '',
+  password: '',
+  publishTopic: 'esd/sensor/data',
+  subscribeTopic: 'esd/sensor/command',
+  qos: 0,
+  retain: false,
+  reconnectIntervalMs: 5000,
+  connectTimeoutMs: 5000,
+  keepaliveSec: 60,
+  cleanSession: true,
+  publishIntervalMs: 0,             // 0=每帧发布；>0 按最新值节流
+  publishStatus: true,
+  reportAlarmLevels: true,
+  reportSensorConfig: true,
+  reportIoBindings: true,
+  reportIoState: true,
+  ioPollIntervalMs: 1000,           // DO 状态轮询/上报周期
+  lineId: '', unitId: '', subUnitId: '', svid: '', dvid: '',
+  deviceType: '',
+  voltageScale: 1000, voltageUnit: 'V', voltageDecimals: 3
+};
+
+const DEFAULT_RELAY_CONFIG = {
+  enabled: true,
+  host: '', port: 3022,
+  slaveId: 1, doIndex: 1,
+  connectTimeout: 3000, reconnectMs: 5000,
+  invertLogic: true                // 现场风机多接继电器常闭触点
+};
+
 const DEFAULT_CONFIG = {
   globalLevels: { ...THRESHOLDS },
   beep: true,
+  mqtt: { ...DEFAULT_MQTT_CONFIG },
+  relays: [],
   links: [
     {
       linkId: 'L1', host: '192.168.1.174', port: 4001,
@@ -76,11 +115,115 @@ function allSlaves(cfg) {
         deviceId: s.deviceId || `${l.linkId}-${s.slave}`,
         label: s.label || s.deviceId || `从站${s.slave}`,
         linkId: l.linkId, host: l.host, port: l.port, slave: s.slave,
-        levels: s.levels || null
+        levels: s.levels || null,
+        relayId: s.relayId || '',
+        identity: s.identity || null
       });
     }
   }
   return out;
+}
+
+// ---------- MQTT / 继电器 / 风机阈值 归一化 ----------
+function asTrimmedStr(v, fb) { return typeof v === 'string' ? v.trim() : (fb || ''); }
+function asBoundedInt(v, min, max, fb) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fb;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+function asBool(v, fb) { return typeof v === 'boolean' ? v : fb; }
+
+function normalizeMqttConfig(src) {
+  const s = src && typeof src === 'object' ? src : {};
+  const d = DEFAULT_MQTT_CONFIG;
+  const cfg = { ...d };
+  cfg.enabled = asBool(s.enabled, d.enabled);
+  cfg.protocol = s.protocol === 'mqtts' ? 'mqtts' : 'mqtt';
+  cfg.host = asTrimmedStr(s.host, d.host);
+  cfg.port = asBoundedInt(s.port, 1, 65535, d.port);
+  cfg.clientId = asTrimmedStr(s.clientId, d.clientId);
+  cfg.machineId = asTrimmedStr(s.machineId, d.machineId);
+  cfg.username = asTrimmedStr(s.username, d.username);
+  cfg.password = typeof s.password === 'string' ? s.password : d.password; // 密码允许空格，不 trim
+  cfg.publishTopic = asTrimmedStr(s.publishTopic, d.publishTopic);
+  cfg.subscribeTopic = asTrimmedStr(s.subscribeTopic, d.subscribeTopic);
+  cfg.qos = asBoundedInt(s.qos, 0, 2, d.qos);
+  cfg.retain = asBool(s.retain, d.retain);
+  cfg.reconnectIntervalMs = asBoundedInt(s.reconnectIntervalMs, 1000, 600000, d.reconnectIntervalMs);
+  cfg.connectTimeoutMs = asBoundedInt(s.connectTimeoutMs, 1000, 60000, d.connectTimeoutMs);
+  cfg.keepaliveSec = asBoundedInt(s.keepaliveSec, 10, 600, d.keepaliveSec);
+  cfg.cleanSession = asBool(s.cleanSession, d.cleanSession);
+  cfg.publishIntervalMs = asBoundedInt(s.publishIntervalMs, 0, 600000, d.publishIntervalMs);
+  cfg.publishStatus = asBool(s.publishStatus, d.publishStatus);
+  cfg.reportAlarmLevels = asBool(s.reportAlarmLevels, d.reportAlarmLevels);
+  cfg.reportSensorConfig = asBool(s.reportSensorConfig, d.reportSensorConfig);
+  cfg.reportIoBindings = asBool(s.reportIoBindings, d.reportIoBindings);
+  cfg.reportIoState = asBool(s.reportIoState, d.reportIoState);
+  cfg.ioPollIntervalMs = asBoundedInt(s.ioPollIntervalMs, 200, 600000, d.ioPollIntervalMs);
+  cfg.lineId = asTrimmedStr(s.lineId, d.lineId);
+  cfg.unitId = asTrimmedStr(s.unitId, d.unitId);
+  cfg.subUnitId = asTrimmedStr(s.subUnitId, d.subUnitId);
+  cfg.svid = asTrimmedStr(s.svid, d.svid);
+  cfg.dvid = asTrimmedStr(s.dvid, d.dvid);
+  cfg.deviceType = asTrimmedStr(s.deviceType, d.deviceType);
+  cfg.voltageScale = Number.isFinite(Number(s.voltageScale)) && Number(s.voltageScale) > 0
+    ? Number(s.voltageScale) : d.voltageScale;
+  cfg.voltageUnit = asTrimmedStr(s.voltageUnit, d.voltageUnit) || 'V';
+  cfg.voltageDecimals = asBoundedInt(s.voltageDecimals, 0, 6, d.voltageDecimals);
+  return cfg;
+}
+
+/** 风机启停阈值：manualSet=false 跟随三级报警线；stopV 按迟滞派生并保证 < startV。 */
+function normalizeFanThreshold(src, alarmLevels) {
+  const s = src && typeof src === 'object' ? src : {};
+  const manualSet = !!s.manualSet;
+  const t3 = alarmLevels && Number.isFinite(alarmLevels.level3) ? alarmLevels.level3 : THRESHOLDS.level3;
+  const clamp = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0
+    ? Math.min(ALARM_V_MAX, Math.round(Number(v))) : d);
+  let startV = manualSet ? clamp(s.startV, THRESHOLDS.fanStart) : t3;
+  let stopV = manualSet ? clamp(s.stopV, THRESHOLDS.fanStop) : deriveFanStopV(t3);
+  if (stopV >= startV) stopV = Math.max(1, startV - 1);
+  return { startV, stopV, manualSet };
+}
+
+function normalizeRelay(s, index, alarmLevels) {
+  const o = s && typeof s === 'object' ? s : {};
+  const d = DEFAULT_RELAY_CONFIG;
+  const relayId = asTrimmedStr(o.relayId, `R${index + 1}`);
+  return {
+    relayId,
+    enabled: asBool(o.enabled, d.enabled),
+    host: asTrimmedStr(o.host, d.host),
+    port: asBoundedInt(o.port, 1, 65535, d.port),
+    slaveId: asBoundedInt(o.slaveId, 1, 255, d.slaveId),
+    doIndex: asBoundedInt(o.doIndex, 1, 4, d.doIndex),
+    connectTimeout: asBoundedInt(o.connectTimeout, 200, 60000, d.connectTimeout),
+    reconnectMs: asBoundedInt(o.reconnectMs, 1000, 600000, d.reconnectMs),
+    invertLogic: asBool(o.invertLogic, d.invertLogic),
+    fanThreshold: normalizeFanThreshold(o.fanThreshold, alarmLevels)
+  };
+}
+
+function normalizeIdentity(o, fb) {
+  const s = o && typeof o === 'object' ? o : {};
+  const str = v => (typeof v === 'string' ? v.trim() : '');
+  const devicePort = (s.devicePort === '' || s.devicePort == null)
+    ? null
+    : (Number.isFinite(Number(s.devicePort))
+      ? Math.min(1000000, Math.max(1, Math.round(Number(s.devicePort)))) : null);
+  return {
+    sensorNumber: str(s.sensorNumber) || (fb.deviceId || ''),
+    name: str(s.name) || (fb.label || ''),
+    lineId: str(s.lineId),
+    unitId: str(s.unitId),
+    subUnitId: str(s.subUnitId),
+    svid: str(s.svid),
+    dvid: str(s.dvid),
+    addr: asBoundedInt(s.addr, 1, 247, fb.slave || 1),
+    deviceType: str(s.deviceType),
+    deviceIp: str(s.deviceIp),
+    devicePort
+  };
 }
 
 // 历史 bug：采集状态下保存配置会把运行中的 deviceId 误判为冲突，反复叠加 `_<base36时间戳><序号>`。
@@ -93,8 +236,22 @@ function normalizeConfig(raw) {
   const cfg = {
     globalLevels: normalizeLevels(src.globalLevels, THRESHOLDS),
     beep: typeof src.beep === 'boolean' ? src.beep : true,
+    mqtt: normalizeMqttConfig(src.mqtt),
+    relays: [],
     links: []
   };
+  // 继电器池：编号去重，避免绑定引用到歧义条目
+  const relaySeen = new Set();
+  (Array.isArray(src.relays) ? src.relays : []).forEach((r, ri) => {
+    const relay = normalizeRelay(r, ri, cfg.globalLevels);
+    if (relaySeen.has(relay.relayId)) {
+      let n = 2;
+      while (relaySeen.has(`${relay.relayId}_${n}`)) n++;
+      relay.relayId = `${relay.relayId}_${n}`;
+    }
+    relaySeen.add(relay.relayId);
+    cfg.relays.push(relay);
+  });
   const linksIn = Array.isArray(src.links) && src.links.length ? src.links : DEFAULT_CONFIG.links;
   const seen = new Set();
   linksIn.forEach((l, li) => {
@@ -117,10 +274,15 @@ function normalizeConfig(raw) {
         }
       }
       seen.add(deviceId);
+      const label = String(s.label || deviceId);
+      const rawRelayId = String(s.relayId || '');
       const item = {
         slave: slaveId,
         deviceId,
-        label: String(s.label || deviceId)
+        label,
+        // 悬空的继电器引用按未绑定处理，避免指向不存在的条目
+        relayId: relaySeen.has(rawRelayId) ? rawRelayId : '',
+        identity: normalizeIdentity(s.identity, { slave: slaveId, deviceId, label })
       };
       if (s.levels && typeof s.levels === 'object') item.levels = normalizeLevels(s.levels, cfg.globalLevels);
       cleanSlaves.push(item);
@@ -619,3 +781,8 @@ app.on('before-quit', () => {
   if (tray) { tray.destroy(); tray = null; }
   stopAll(); closeCsv();
 });
+
+// 测试导出：被 require 引用时暴露归一化函数；Electron 直接运行时无副作用
+if (require.main !== module) {
+  module.exports = { normalizeConfig, normalizeMqttConfig, normalizeRelay, normalizeFanThreshold, normalizeIdentity };
+}
