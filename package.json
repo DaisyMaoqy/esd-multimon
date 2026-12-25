@@ -24,6 +24,9 @@
       "!dist/**",
       "!ESD-CSV/**",
       "!ESD-CONFIG/**",
+      "!ESD-FanLog/**",
+      "!docs/**",
+      "!test/**",
       "!README.md",
       "!启动.bat"
     ],
