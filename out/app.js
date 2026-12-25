@@ -491,7 +491,7 @@ function drawGauge(){
     $('#gTemp').textContent='--';$('#gHum').textContent='--';
     return;
   }
-  const lv=config.globalLevels; const own=d.levels||lv;
+  const lv=(config&&config.globalLevels)||{level1:500,level2:1000,level3:1500}; const own=d.levels||lv;
   const cx=W/2,cy=H-18,R=130,a0=Math.PI, a1=Math.PI*2;
   // 量程 ±3000V 映射到 [a0,a1]；色带按阈值分区
   const VMAX=3000;
@@ -528,6 +528,7 @@ function drawGauge(){
    整张图统一在 CSS 像素坐标系绘制：canvas 缓冲区是物理像素，先按 DPR 缩放，
    字号/线宽/内距都用 CSS 值，跨显示比例观感一致。 */
 function drawChart(){
+  if(!config) return;   // 配置尚未从主进程加载完成，等待 fitChart/数据到达后再画
   const cv=$('#chart'),ctx=cv.getContext('2d');
   const k=window.devicePixelRatio||1;
   const W=cv.width/k, H=cv.height/k;
@@ -666,7 +667,7 @@ api.onData(d=>{
       (chartData[x.deviceId]=chartData[x.deviceId]||[]).push({t:x.ts||Date.now(),v:x.value,grade:x.grade});
       if(chartData[x.deviceId].length>MAXPT)chartData[x.deviceId].shift();
       // 分级蜂鸣（等级变化时触发，升/降都响；降到 0 级正常态不响；节流1.2s，略大于采集周期）
-      if(config.beep&&x.gradeChanged&&x.grade>=1){
+      if(config&&config.beep&&x.gradeChanged&&x.grade>=1){
         const nowT=Date.now();
         if(!lastBeep[x.deviceId]||nowT-lastBeep[x.deviceId]>1200){lastBeep[x.deviceId]=nowT;beep(x.grade);}
       }

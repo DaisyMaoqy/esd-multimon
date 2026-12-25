@@ -4,6 +4,7 @@
    整张图统一在 CSS 像素坐标系绘制：canvas 缓冲区是物理像素，先按 DPR 缩放，
    字号/线宽/内距都用 CSS 值，跨显示比例观感一致。 */
 function drawChart(){
+  if(!config) return;   // 配置尚未从主进程加载完成，等待 fitChart/数据到达后再画
   const cv=$('#chart'),ctx=cv.getContext('2d');
   const k=window.devicePixelRatio||1;
   const W=cv.width/k, H=cv.height/k;

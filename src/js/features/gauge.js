@@ -12,7 +12,7 @@ function drawGauge(){
     $('#gTemp').textContent='--';$('#gHum').textContent='--';
     return;
   }
-  const lv=config.globalLevels; const own=d.levels||lv;
+  const lv=(config&&config.globalLevels)||{level1:500,level2:1000,level3:1500}; const own=d.levels||lv;
   const cx=W/2,cy=H-18,R=130,a0=Math.PI, a1=Math.PI*2;
   // 量程 ±3000V 映射到 [a0,a1]；色带按阈值分区
   const VMAX=3000;

@@ -8,7 +8,7 @@ api.onData(d=>{
       (chartData[x.deviceId]=chartData[x.deviceId]||[]).push({t:x.ts||Date.now(),v:x.value,grade:x.grade});
       if(chartData[x.deviceId].length>MAXPT)chartData[x.deviceId].shift();
       // 分级蜂鸣（等级变化时触发，升/降都响；降到 0 级正常态不响；节流1.2s，略大于采集周期）
-      if(config.beep&&x.gradeChanged&&x.grade>=1){
+      if(config&&config.beep&&x.gradeChanged&&x.grade>=1){
         const nowT=Date.now();
         if(!lastBeep[x.deviceId]||nowT-lastBeep[x.deviceId]>1200){lastBeep[x.deviceId]=nowT;beep(x.grade);}
       }
