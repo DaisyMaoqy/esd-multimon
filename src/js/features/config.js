@@ -138,7 +138,7 @@ function renderMqtt(){
     if(inp.type==='checkbox') inp.checked=!!val; else inp.value=val==null?'':val;
   };
   set('enabled',m.enabled); set('machineId',m.machineId); set('protocol',m.protocol);
-  set('lineId',m.lineId); set('deviceType',m.deviceType);
+  set('lineId',m.lineId);
   set('host',m.host); set('port',m.port); set('username',m.username); set('password',m.password);
   set('publishTopic',m.publishTopic); set('subscribeTopic',m.subscribeTopic); set('qos',m.qos);
   set('retain',m.retain); set('publishIntervalMs',m.publishIntervalMs);

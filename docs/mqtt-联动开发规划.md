@@ -193,7 +193,7 @@
 ## 11. 已知边界（本期未落地项）
 
 - **远程写 `analogIoWrite` 不开放**：本期仅响应 `analogIoBindingsGet / sensorConfigGet` 只读查询；收到写命令返回 `analogIoWriteRet` 失败，强电动作只在本机状态机/手动控制内完成。后续若开放远程写，需独立安全开关、幂等、超时、读回校验与人工授权链路。
-- **点位身份录入（部分落地）**：MQTT 页提供全局默认「厂区 `lineId` / 型号 `deviceType`」；每个从站行的「身份」折叠区可覆盖「编号 `sensorNumber`、厂区 `lineId`、型号 `deviceType`」，留空即回退全局默认。`unitId/subUnitId/svid/dvid/deviceIp/devicePort` 仍只走配置 JSON，界面未暴露。
+- **点位身份录入（部分落地）**：MQTT 页提供全局默认「厂区 `lineId`」；每个从站行的「身份」折叠区可覆盖「编号 `sensorNumber`、厂区 `lineId`、型号 `deviceType`」，留空即回退全局默认。`deviceType` 全局默认不在界面录入，仅随点位身份或配置 JSON 维护；`unitId/subUnitId/svid/dvid/deviceIp/devicePort` 同样只走配置 JSON。
 - **数值映射开关**：`rawAsOrigin / electrostaticAsElecO / fieldSource` 已与单点版同口径生效（默认 `origin=原始值、elecO/field=换算电压`），配置页暂未暴露；改动需编辑 JSON。
 - **IO/绑定快照开关与轮询周期**：`reportIoBindings / reportSensorConfig / reportIoState` 与 `ioPollIntervalMs` 已在配置归一化与上报链路生效，默认开启、周期下限 200ms；配置页暂未暴露对应开关。
 - **共享风机聚合判据**：开机 OR（任一绑定传感器 absVolt > 启动线）、停机 AND（全部绑定传感器 absVolt < 停止线）；状态机按继电器粒度运行，手动强开/强关/点动/故障闭锁/对账均按单台风机生效。
