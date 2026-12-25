@@ -23,6 +23,7 @@
         <select data-k="qos"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select>
       </div>
       <div class="field"><label>发布间隔ms</label><input type="number" data-k="publishIntervalMs" min="0" max="600000" style="width:90px" placeholder="0=每帧发布"></div>
+      <div class="field"><label>风机/DO 轮询ms</label><input type="number" data-k="ioPollIntervalMs" min="200" max="600000" style="width:90px" placeholder="默认1000"></div>
       <div class="field"><label class="checkbox"><input type="checkbox" data-k="retain">保留消息</label></div>
       <div class="field"><label class="checkbox"><input type="checkbox" data-k="publishStatus">上报在线/断线状态</label></div>
       <div class="field"><label class="checkbox"><input type="checkbox" data-k="reportAlarmLevels">报文中携带三级阈值</label></div>
