@@ -80,6 +80,34 @@
       <div class="muted" style="flex:none;margin-top:8px">说明：一条链路=一台串口服务器（Modbus-RTU 透传）。同链路内多个从站按序轮询；多条链路并行采集。RS485 从站地址范围 1–15（协议支持到 247）。</div>
     </div>
 
+    <div class="cfg-sec" id="mqttSec">
+      <h3>MQTT 上报 <label class="checkbox"><input type="checkbox" data-k="enabled">启用上报</label>
+        <span class="muted" id="mqttState"></span>
+        <button class="btn sm" id="mqttTest">测试连接</button>
+      </h3>
+      <div class="field"><label>设备编号</label><input type="text" data-k="machineId" maxlength="64" placeholder="machine-001"></div>
+      <div class="field"><label>协议</label>
+        <select data-k="protocol">
+          <option value="mqtt">mqtt</option>
+          <option value="mqtts">mqtts</option>
+        </select>
+      </div>
+      <div class="field"><label>Broker 地址</label><input type="text" data-k="host" maxlength="45" placeholder="192.168.1.100"></div>
+      <div class="field"><label>端口</label><input type="number" data-k="port" min="1" max="65535" style="width:80px"></div>
+      <div class="field"><label>用户名</label><input type="text" data-k="username" maxlength="64" autocomplete="off"></div>
+      <div class="field"><label>密码</label><input type="password" data-k="password" maxlength="64" autocomplete="off"></div>
+      <div class="field"><label>发布主题</label><input type="text" data-k="publishTopic" maxlength="128" placeholder="esd/sensor/data"></div>
+      <div class="field"><label>订阅主题</label><input type="text" data-k="subscribeTopic" maxlength="128" placeholder="esd/sensor/command"></div>
+      <div class="field"><label>QoS</label>
+        <select data-k="qos"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select>
+      </div>
+      <div class="field"><label>发布间隔ms</label><input type="number" data-k="publishIntervalMs" min="0" max="600000" style="width:90px" placeholder="0=每帧发布"></div>
+      <div class="field"><label class="checkbox"><input type="checkbox" data-k="retain">保留消息</label></div>
+      <div class="field"><label class="checkbox"><input type="checkbox" data-k="publishStatus">上报在线/断线状态</label></div>
+      <div class="field"><label class="checkbox"><input type="checkbox" data-k="reportAlarmLevels">报文中携带三级阈值</label></div>
+      <div class="muted" id="mqttStat" style="flex:none"></div>
+    </div>
+
     <div class="cfg-sec" style="display:flex;gap:12px;align-items:center">
       <button class="btn primary" id="saveCfg">💾 保存配置</button>
       <span class="muted" id="cfgMsg"></span>

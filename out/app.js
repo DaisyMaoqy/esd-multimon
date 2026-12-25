@@ -137,6 +137,7 @@ function renderConfig(){
   $('#gT1').value=config.globalLevels.level1;
   $('#gT2').value=config.globalLevels.level2;
   $('#gT3').value=config.globalLevels.level3;
+  renderMqtt();
   const box=$('#linkList'); box.innerHTML='';
   // 旧配置没有创建时间：按数组原顺序（旧→新）补时间戳，避免存量链路顺序被颠倒
   const now=Date.now();
@@ -145,6 +146,52 @@ function renderConfig(){
   config.links.slice().sort((a,b)=>b.createdAt-a.createdAt)
     .forEach(l=>box.appendChild(linkBox(l,config.links.indexOf(l))));
 }
+
+/* ---- MQTT 上报区块（P2：Broker/主题/节流基础项；点位身份字段随 P4 从站身份一起维护）---- */
+const MQTT_STATE_NAMES={disabled:'未启用',idle:'空闲',connecting:'连接中',connected:'已连接',reconnecting:'重连中',error:'错误'};
+function renderMqtt(){
+  const sec=$('#mqttSec'); if(!sec) return;
+  const m=config.mqtt||{};
+  const set=(k,val)=>{
+    const inp=sec.querySelector(`[data-k="${k}"]`); if(!inp) return;
+    if(inp.type==='checkbox') inp.checked=!!val; else inp.value=val==null?'':val;
+  };
+  set('enabled',m.enabled); set('machineId',m.machineId); set('protocol',m.protocol);
+  set('host',m.host); set('port',m.port); set('username',m.username); set('password',m.password);
+  set('publishTopic',m.publishTopic); set('subscribeTopic',m.subscribeTopic); set('qos',m.qos);
+  set('retain',m.retain); set('publishIntervalMs',m.publishIntervalMs);
+  set('publishStatus',m.publishStatus); set('reportAlarmLevels',m.reportAlarmLevels);
+}
+function collectMqtt(){
+  const sec=$('#mqttSec'); if(!sec) return;
+  const m=config.mqtt||{};
+  sec.querySelectorAll('[data-k]').forEach(inp=>{
+    const k=inp.dataset.k;
+    if(inp.type==='checkbox') m[k]=inp.checked;
+    else if(k==='port'||k==='qos'||k==='publishIntervalMs') m[k]=parseInt(inp.value,10)||0;
+    else m[k]=inp.value;
+  });
+  config.mqtt=m;
+}
+function updateMqttStatus(s){
+  if(!s) return;
+  const st=$('#mqttState'), stat=$('#mqttStat');
+  if(st) st.textContent=s.enabled?(MQTT_STATE_NAMES[s.state]||s.state):'未启用';
+  if(stat){
+    const parts=[];
+    if(s.host) parts.push(`${s.host}:${s.port}`);
+    if(Number.isFinite(s.published)) parts.push(`已发 ${s.published}`);
+    if(Number.isFinite(s.dropped)&&s.dropped>0) parts.push(`丢弃 ${s.dropped}`);
+    if(s.lastError) parts.push('✗ '+s.lastError);
+    stat.textContent=parts.join('  ·  ');
+  }
+}
+api.onMqttStatus(updateMqttStatus);
+$('#mqttTest').onclick=async()=>{
+  collectMqtt();
+  const r=await api.testMqtt(config.mqtt);
+  hint(`${r.ok?'✓ ':'✗ '}${r.msg}`,!r.ok);
+};
 function linkBox(l,li){
   const d=el('div','link-box');
   const head=el('div','link-head');
@@ -248,6 +295,8 @@ function syncLinkFromDom(container,l){
 function collectConfig(){
   const c=JSON.parse(JSON.stringify(config));
   c.globalLevels={level1:+$('#gT1').value,level2:+$('#gT2').value,level3:+$('#gT3').value};
+  collectMqtt();
+  c.mqtt=JSON.parse(JSON.stringify(config.mqtt));
   c.links=[];
   document.querySelectorAll('.link-box').forEach(d=>{syncLinkFromDom(d,d._link);c.links.push(d._link)});
   // DOM 是倒序展示，保存时还原为创建时间正序，避免下次渲染顺序来回翻转

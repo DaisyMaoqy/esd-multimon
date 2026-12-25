@@ -12,8 +12,11 @@
 const { app, BrowserWindow, ipcMain, screen, Menu, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { ModbusTcpLink, MockLink } = require('./src/modbus-link');
 const { gradeByVoltage, normalizeLevels, deriveFanStopV, ALARM_V_MAX, THRESHOLDS, LEVEL_NAMES, LEVEL_COLORS } = require('./src/esd-rules');
+const { createMqttService, testMqttConnection } = require('./src/mqtt-service');
+const { buildSensorData, buildSensorStat } = require('./src/mqtt-payload');
 
 let win = null;
 let floatWin = null;
@@ -29,6 +32,12 @@ let csvRowCount = 0;
 let linkStatusMap = new Map();    // linkId -> {connected,msg,host,port}
 let renderTimer = null;           // 渲染聚合推送节流
 let dirty = false;
+
+// ---------- MQTT 上报 ----------
+let mqttService = null;
+let mqttPublishTimer = null;
+let mqttLastPublishAt = 0;
+const mqttPending = new Map();    // deviceId -> {frame, meta, at} 最新待发帧
 
 // ---------- 数据根目录 ----------
 function dataRoot() {
@@ -333,6 +342,110 @@ function levelsFor(deviceId) {
   return config.globalLevels;
 }
 
+// ---------- MQTT 服务与发布 ----------
+function broadcastMqttConfig() { sendToRenderer('mqtt-config', config.mqtt); }
+function broadcastMqttStatus(status) {
+  const snap = status || (mqttService ? mqttService.getSnapshot() : {
+    enabled: !!config.mqtt.enabled, state: config.mqtt.enabled ? 'idle' : 'disabled',
+    connected: false, host: config.mqtt.host, port: config.mqtt.port,
+    publishTopic: config.mqtt.publishTopic, qos: config.mqtt.qos, lastError: ''
+  });
+  sendToRenderer('mqtt-status', snap);
+}
+
+function ensureMqttService() {
+  if (!mqttService) {
+    mqttService = createMqttService({
+      config: config.mqtt,
+      hostname: os.hostname(),
+      onStatus: (snap) => broadcastMqttStatus(snap)
+    });
+  }
+  return mqttService;
+}
+
+async function startMqtt() {
+  if (!config.mqtt.enabled) { broadcastMqttStatus(); return; }
+  ensureMqttService();
+  try { await mqttService.start(); } catch (_) { /* 自动重连兜底，不影响采集 */ }
+  broadcastMqttStatus();
+}
+
+async function restartMqtt() {
+  if (mqttPublishTimer) { clearTimeout(mqttPublishTimer); mqttPublishTimer = null; }
+  mqttPending.clear();
+  if (mqttService) { try { await mqttService.stop(); } catch (_) { /* ignore */ } mqttService = null; }
+  if (config.mqtt.enabled) { ensureMqttService(); try { await mqttService.start(); } catch (_) { /* ignore */ } }
+  broadcastMqttStatus();
+}
+
+function stopMqttForExit() {
+  if (mqttPublishTimer) { clearTimeout(mqttPublishTimer); mqttPublishTimer = null; }
+  mqttPending.clear();
+  if (mqttService) { try { mqttService.stop(); } catch (_) { /* ignore */ } }
+}
+
+/** 合并全局 MQTT 默认值与本路身份，构造有效上报配置。 */
+function effectiveMqttConfig(identity) {
+  return Object.assign({}, config.mqtt, identity || {});
+}
+
+function publishMqttFrame(frame, meta) {
+  if (!config.mqtt.enabled || !mqttService) return;
+  const identity = (meta && meta.identity) || {};
+  const eff = effectiveMqttConfig(identity);
+  const alarmLevels = config.mqtt.reportAlarmLevels ? levelsFor(frame.deviceId) : null;
+  const payload = buildSensorData(frame, eff, {
+    alarmLevel: meta.grade,
+    needSave: saveCsv,
+    addr: frame.slave || identity.addr,
+    ip: meta.host,
+    port: meta.port,
+    deviceType: identity.deviceType,
+    alarmLevels
+  });
+  mqttService.publish(config.mqtt.publishTopic, payload);
+}
+
+function publishMqttStat(code, meta, error) {
+  if (!config.mqtt.enabled || !mqttService || config.mqtt.publishStatus === false) return;
+  const identity = (meta && meta.identity) || {};
+  const eff = effectiveMqttConfig(identity);
+  const payload = buildSensorStat(code, eff, { sensorNumber: identity.sensorNumber, error: error || '' });
+  mqttService.publish(config.mqtt.publishTopic, payload);
+}
+
+/** 按 publishIntervalMs 节流：保留每路最新帧，到点统一发布。 */
+function scheduleMqttFrame(frame, meta) {
+  if (!config.mqtt.enabled || !mqttService) return;
+  const interval = Number(config.mqtt.publishIntervalMs) || 0;
+  const nowTs = Date.now();
+  mqttPending.set(frame.deviceId, { frame, meta, at: nowTs });
+  if (interval === 0 || nowTs - mqttLastPublishAt >= interval) {
+    const item = mqttPending.get(frame.deviceId);
+    mqttPending.delete(frame.deviceId);
+    mqttLastPublishAt = nowTs;
+    publishMqttFrame(item.frame, item.meta);
+    return;
+  }
+  if (mqttPublishTimer) return;
+  const delay = Math.max(1, interval - (nowTs - mqttLastPublishAt));
+  mqttPublishTimer = setTimeout(() => {
+    mqttPublishTimer = null;
+    mqttLastPublishAt = Date.now();
+    for (const [, item] of mqttPending) { publishMqttFrame(item.frame, item.meta); }
+    mqttPending.clear();
+  }, delay);
+}
+
+function saveMqttConfig(input) {
+  config.mqtt = normalizeMqttConfig(input);
+  saveConfig();
+  broadcastMqttConfig();
+  broadcastMqttStatus();
+  void restartMqtt();
+}
+
 // ---------- CSV ----------
 function openCsv() {
   try { fs.mkdirSync(csvBaseDir(), { recursive: true }); }
@@ -384,12 +497,16 @@ function handleData(d) {
   });
   devices.set(d.deviceId, snap);
   appendCsv({ ...snap, level: g.level });
+  // MQTT：离线刚恢复先上报 Connect，再随帧上报有效数据
+  if (prev && prev.online === false) publishMqttStat(3, meta, '数据源已连接');
+  scheduleMqttFrame(d, snap);
   dirty = true;
 }
 function handleOffline(d) {
   const prev = devices.get(d.deviceId) || {};
   const meta = deviceMeta.get(d.deviceId) || {};
   devices.set(d.deviceId, Object.assign({}, meta, prev, d, { online: false, grade: prev.grade || 0 }));
+  if (prev.online !== false) publishMqttStat(4, meta, d.reason || '数据源断开');
   dirty = true;
 }
 function handleStatus(s) {
@@ -605,6 +722,8 @@ function sendInitial() {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('config', config);
   win.webContents.send('collect-state', { collecting, saveCsv });
+  broadcastMqttConfig();
+  broadcastMqttStatus();
 }
 function showMainWindow() {
   if (quitting) return;
@@ -649,6 +768,7 @@ ipcMain.on('set-config', (e, cfg) => {
   config = next;
   saveConfig();
   sendToRenderer('config', config);
+  void restartMqtt();                    // MQTT 配置按新值热重启客户端
   if (wasCollecting) startAll(config);   // 采集中改配置 -> 平滑重启链路
 });
 ipcMain.on('collect-start', (e, opt) => {
@@ -663,6 +783,17 @@ ipcMain.on('collect-stop', () => {
   sendToRenderer('collect-state', { collecting: false, saveCsv });
   flushRender();
 });
+// ---------- MQTT 配置 / 测试 / 状态 ----------
+ipcMain.handle('mqtt-get-config', () => config.mqtt);
+ipcMain.on('mqtt-set-config', (e, cfg) => {
+  try { saveMqttConfig(cfg); }
+  catch (err) { sendToRenderer('app-error', '保存 MQTT 配置失败：' + err.message); }
+});
+ipcMain.handle('mqtt-test', async (e, cfg) => {
+  const normalized = normalizeMqttConfig(cfg);
+  return testMqttConnection(normalized, { hostname: os.hostname() });
+});
+
 ipcMain.on('set-beep', (e, on) => {
   config.beep = !!on;
   saveConfig();
@@ -772,6 +903,7 @@ if (gotLock) {
     createWindow();
     createFloatWin();
     createTray();       // 托盘常驻入口：显示主界面 / 退出程序
+    void startMqtt();   // 配置启用时自动连接；失败由自动重连兜底，不影响采集
     app.on('activate', () => { showMainWindow(); if (!floatWin || floatWin.isDestroyed()) createFloatWin(); else floatWin.show(); });
   });
 }
@@ -780,6 +912,7 @@ app.on('before-quit', () => {
   quitting = true;
   if (tray) { tray.destroy(); tray = null; }
   stopAll(); closeCsv();
+  stopMqttForExit();
 });
 
 // 测试导出：被 require 引用时暴露归一化函数；Electron 直接运行时无副作用

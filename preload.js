@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('esdApi', {
   stop: () => ipcRenderer.send('collect-stop'),
   setBeep: on => ipcRenderer.send('set-beep', on),
   testConnect: (host, port, timeout) => ipcRenderer.send('test-connect', { host, port, timeout }),
+  getMqttConfig: () => ipcRenderer.invoke('mqtt-get-config'),
+  setMqttConfig: cfg => ipcRenderer.send('mqtt-set-config', cfg),
+  testMqtt: cfg => ipcRenderer.invoke('mqtt-test', cfg),
   openExternal: x => ipcRenderer.send('open-external', x),
   toggleFloat: () => ipcRenderer.send('toggle-float'),
 
@@ -22,5 +25,7 @@ contextBridge.exposeInMainWorld('esdApi', {
   onNotice: cb => ipcRenderer.on('app-notice', (e, n) => cb(n)),
   onCsvInfo: cb => ipcRenderer.on('csv-info', (e, d) => cb(d)),
   onCsvDone: cb => ipcRenderer.on('csv-done', (e, d) => cb(d)),
-  onTestResult: cb => ipcRenderer.on('test-connect-result', (e, r) => cb(r))
+  onTestResult: cb => ipcRenderer.on('test-connect-result', (e, r) => cb(r)),
+  onMqttConfig: cb => ipcRenderer.on('mqtt-config', (e, c) => cb(c)),
+  onMqttStatus: cb => ipcRenderer.on('mqtt-status', (e, s) => cb(s))
 });
