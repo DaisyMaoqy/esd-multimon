@@ -107,6 +107,17 @@ function firstPositiveInteger(...values) {
   return null;
 }
 
+/**
+ * 解析传感器链路元数据。显式 MQTT 配置（deviceIp/devicePort）优先，
+ * 留空则跟随当前采集连接（options.ip/port）。与单点版口径一致。
+ */
+function resolveDeviceEndpoint(cfg = {}, options = {}) {
+  return {
+    ip: firstNonEmptyString(options.ip, cfg.deviceIp),
+    port: firstPositiveInteger(options.port, cfg.devicePort)
+  };
+}
+
 /** 校验并收敛三级阈值：0 < level1 < level2 < level3 ≤ 3000；null 表示撤销上报。 */
 function normalizeAlarmLevels(value) {
   if (value === null) return null;
@@ -148,8 +159,13 @@ function buildSensorData(data, cfg = {}, options = {}) {
   const addr = Number.isFinite(Number(options.addr)) ? Number(options.addr) : toFiniteNumber(cfg.addr, 1);
 
   const alarmLevels = options.alarmLevels === undefined ? undefined : normalizeAlarmLevels(options.alarmLevels);
-  const ip = firstNonEmptyString(options.ip, cfg.deviceIp);
-  const port = firstPositiveInteger(options.port, cfg.devicePort);
+  // 数值映射开关（与单点版一致；默认 origin=原始值、elecO/field=换算电压）：
+  // fieldSource=raw 时 field 取原始值；electrostaticAsElecO=false 时 elecO 取原始值；
+  // rawAsOrigin=false 时 origin 取换算电压。
+  const field = cfg.fieldSource === 'raw' ? raw : voltageRounded;
+  const elecO = cfg.electrostaticAsElecO === false ? raw : voltageRounded;
+  const origin = cfg.rawAsOrigin === false ? voltageRounded : raw;
+  const endpoint = resolveDeviceEndpoint(cfg, options);
 
   return {
     msgType: 'SensorData',
@@ -164,15 +180,15 @@ function buildSensorData(data, cfg = {}, options = {}) {
     elecStrUnitSecond: `${formatFixed(0, 1)} ${unit}`,
     rotateStr: '0',
     needSave,
-    elecO: voltageRounded,
+    elecO: roundTo(elecO, decimals),
     elec: voltageRounded,
-    field: voltageRounded,
-    origin: raw,
+    field: roundTo(field, decimals),
+    origin: roundTo(origin, decimals),
     alarmLevel,
     ...(alarmLevels === undefined ? {} : { alarmLevels }),
     addr,
-    ip,
-    port,
+    ip: endpoint.ip,
+    port: endpoint.port,
     deviceType: firstNonEmptyString(options.deviceType, cfg.deviceType),
     rotateSpeed: 0,
     temp: Number.isFinite(Number(frame.temperature)) ? roundTo(Number(frame.temperature), 2) : 0,
@@ -201,6 +217,7 @@ module.exports = {
   formatLocalIso,
   formatLocalDateTime,
   resolveFrameDate,
+  resolveDeviceEndpoint,
   normalizeAlarmLevels,
   buildSensorData,
   buildSensorStat

@@ -60,3 +60,22 @@ test('归一化：manualSet=false 时启停阈值跟随三级线并派生停止�
   assert.strictEqual(cfg.relays[0].fanThreshold.startV, 610);
   assert.strictEqual(cfg.relays[0].fanThreshold.stopV, 310);
 });
+
+test('身份合并：本路空值回退全局默认，非空覆盖', () => {
+  const g = { lineId: 'LineA', deviceType: 'JDC_M03A2', sensorNumber: 'G-01' };
+  const eff = main.mergeIdentityConfig(g, { lineId: '', deviceType: 'JDC_W03Z', sensorNumber: 'ESD-02' });
+  assert.strictEqual(eff.lineId, 'LineA');        // 空串回退全局
+  assert.strictEqual(eff.deviceType, 'JDC_W03Z'); // 非空覆盖
+  assert.strictEqual(eff.sensorNumber, 'ESD-02');
+});
+
+test('MQTT 归一化保留数值映射开关默认值', () => {
+  const cfg = main.normalizeMqttConfig({});
+  assert.strictEqual(cfg.rawAsOrigin, true);
+  assert.strictEqual(cfg.electrostaticAsElecO, true);
+  assert.strictEqual(cfg.fieldSource, 'voltage');
+  const raw = main.normalizeMqttConfig({ fieldSource: 'raw', rawAsOrigin: false, electrostaticAsElecO: false });
+  assert.strictEqual(raw.fieldSource, 'raw');
+  assert.strictEqual(raw.rawAsOrigin, false);
+  assert.strictEqual(raw.electrostaticAsElecO, false);
+});

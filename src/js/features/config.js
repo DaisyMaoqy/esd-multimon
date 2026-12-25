@@ -138,6 +138,7 @@ function renderMqtt(){
     if(inp.type==='checkbox') inp.checked=!!val; else inp.value=val==null?'':val;
   };
   set('enabled',m.enabled); set('machineId',m.machineId); set('protocol',m.protocol);
+  set('lineId',m.lineId); set('deviceType',m.deviceType);
   set('host',m.host); set('port',m.port); set('username',m.username); set('password',m.password);
   set('publishTopic',m.publishTopic); set('subscribeTopic',m.subscribeTopic); set('qos',m.qos);
   set('retain',m.retain); set('publishIntervalMs',m.publishIntervalMs);
@@ -290,6 +291,8 @@ function linkBox(l,li){
 }
 function slaveRow(l,li,s,si){
   const hasLv=!!(s.levels);
+  const id=s.identity||{};
+  const hasId=!!(id.sensorNumber||id.lineId||id.deviceType);
   const r=el('div','slave-row');
   const tag=l.linkId+'-'+(si+1);
   r.innerHTML=`
@@ -297,6 +300,12 @@ function slaveRow(l,li,s,si){
     <input type="text" class="nm" data-k="label" data-field="${tag} 点位名称" data-required="true" maxlength="64" value="${s.label||''}" placeholder="点位名称">
     <input type="text" data-k="deviceId" data-field="${tag} 通道ID" data-required="true" value="${s.deviceId||''}" placeholder="通道ID" style="width:96px">
     <label class="muted">联动</label><select data-k="relayId" class="relaySel">${relayOptions(s.relayId||'')}</select>
+    <label class="checkbox"><input type="checkbox" class="idChk" ${hasId?'checked':''}>身份</label>
+    <span class="idSet" style="${hasId?'':'display:none'}">
+      <input type="text" data-k="idSensorNumber" maxlength="64" value="${id.sensorNumber||''}" placeholder="编号，默认通道ID">
+      <input type="text" data-k="idLineId" maxlength="64" value="${id.lineId||''}" placeholder="厂区，空=全局默认">
+      <input type="text" data-k="idDeviceType" maxlength="64" value="${id.deviceType||''}" placeholder="型号，空=全局默认">
+    </span>
     <label class="checkbox"><input type="checkbox" class="indChk" ${hasLv?'checked':''}>独立阈值</label>
     <span class="lvSet" style="${hasLv?'':'display:none'}">
       <input type="number" class="lv-in" data-k="t1" data-field="${tag} 一级阈值" data-required="true" data-digits="4" min="1" max="3000" value="${hasLv?s.levels.level1:config.globalLevels.level1}">
@@ -304,6 +313,13 @@ function slaveRow(l,li,s,si){
       <input type="number" class="lv-in" data-k="t3" data-field="${tag} 三级阈值" data-required="true" data-digits="4" min="1" max="3000" value="${hasLv?s.levels.level3:config.globalLevels.level3}">
     </span>
     <button class="btn sm rmSlave">删</button>`;
+  const idChk=r.querySelector('.idChk');
+  idChk.onchange=e=>{
+    const on=e.target.checked;
+    const box=r.querySelector('.idSet'); box.style.display=on?'':'none';
+    box.querySelectorAll('input').forEach(i=>i.disabled=!on);
+  };
+  if(!hasId) r.querySelectorAll('.idSet input').forEach(i=>i.disabled=true);
   r.querySelector('.indChk').onchange=e=>{
     const on=e.target.checked;
     const box=r.querySelector('.lvSet'); box.style.display=on?'':'none';
@@ -329,12 +345,21 @@ function syncLinkFromDom(container,l){
   rows.forEach(r=>{
     const g=(k)=>r.querySelector(`[data-k="${k}"]`);
     const old=r._slave||{};
+    const oldId=old.identity||{};
+    const slave=parseInt(g('slave').value,10)||1;
+    const label=g('label').value.trim();
+    const deviceId=g('deviceId').value.trim();
+    const identity=Object.assign({},oldId,{
+      addr:slave,
+      name:label,
+      sensorNumber:(g('idSensorNumber').value.trim()||deviceId),
+      lineId:g('idLineId').value.trim(),
+      deviceType:g('idDeviceType').value.trim()
+    });
     const s={
-      slave:parseInt(g('slave').value,10)||1,
-      label:g('label').value,
-      deviceId:g('deviceId').value,
+      slave, label, deviceId,
       relayId:g('relayId').value||'',
-      identity:old.identity||null
+      identity
     };
     if(r.querySelector('.indChk').checked){
       s.levels={level1:+g('t1').value,level2:+g('t2').value,level3:+g('t3').value};

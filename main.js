@@ -86,7 +86,10 @@ const DEFAULT_MQTT_CONFIG = {
   ioPollIntervalMs: 1000,           // DO 状态轮询/上报周期
   lineId: '', unitId: '', subUnitId: '', svid: '', dvid: '',
   deviceType: '',
-  voltageScale: 1000, voltageUnit: 'V', voltageDecimals: 3
+  voltageScale: 1000, voltageUnit: 'V', voltageDecimals: 3,
+  rawAsOrigin: true,              // origin 映射寄存器原始值
+  electrostaticAsElecO: true,     // elecO 映射换算后的静电值（false 时取原始值）
+  fieldSource: 'voltage'          // voltage | raw；field 取换算电压或原始值
 };
 
 const DEFAULT_RELAY_CONFIG = {
@@ -187,6 +190,9 @@ function normalizeMqttConfig(src) {
     ? Number(s.voltageScale) : d.voltageScale;
   cfg.voltageUnit = asTrimmedStr(s.voltageUnit, d.voltageUnit) || 'V';
   cfg.voltageDecimals = asBoundedInt(s.voltageDecimals, 0, 6, d.voltageDecimals);
+  cfg.rawAsOrigin = asBool(s.rawAsOrigin, d.rawAsOrigin);
+  cfg.electrostaticAsElecO = asBool(s.electrostaticAsElecO, d.electrostaticAsElecO);
+  cfg.fieldSource = s.fieldSource === 'raw' ? 'raw' : 'voltage';
   return cfg;
 }
 
@@ -406,9 +412,24 @@ function stopMqttForExit() {
   if (mqttService) { try { mqttService.stop(); } catch (_) { /* ignore */ } }
 }
 
+/** 点位身份字段：本路 identity 留空时回退全局 MQTT 默认值，不用空串覆盖全局。 */
+const IDENTITY_FIELDS = ['sensorNumber', 'name', 'lineId', 'unitId', 'subUnitId', 'svid', 'dvid', 'addr', 'deviceType', 'deviceIp', 'devicePort'];
+
+function mergeIdentityConfig(global, identity) {
+  const g = global || {};
+  const id = identity || {};
+  const out = Object.assign({}, g);
+  for (const k of IDENTITY_FIELDS) {
+    const v = id[k];
+    const empty = v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+    if (!empty) out[k] = v;
+  }
+  return out;
+}
+
 /** 合并全局 MQTT 默认值与本路身份，构造有效上报配置。 */
 function effectiveMqttConfig(identity) {
-  return Object.assign({}, config.mqtt, identity || {});
+  return mergeIdentityConfig(config.mqtt, identity);
 }
 
 function publishMqttFrame(frame, meta) {
@@ -452,7 +473,7 @@ function buildRelayContexts() {
     const connected = !!(unit && unit.transport && unit.transport.connected === true);
     const bound = byRelay.get(relay.relayId) || [];
     const sensors = bound.map((b) => ({
-      mqtt: Object.assign({}, config.mqtt, b.identity),
+      mqtt: effectiveMqttConfig(b.identity),
       label: b.label,
       deviceId: b.deviceId
     }));
@@ -468,9 +489,8 @@ function buildRelayContexts() {
 
 function buildSensorContexts() {
   return allSlaves(config).map((s) => {
-    const eff = Object.assign({}, config.mqtt, s.identity);
     return {
-      mqtt: eff,
+      mqtt: effectiveMqttConfig(s.identity),
       conn: { connType: 'tcp' },
       endpoint: { ip: s.host, port: s.port },
       alarmLevels: s.levels || config.globalLevels
@@ -1070,5 +1090,5 @@ app.on('before-quit', () => {
 
 // 测试导出：被 require 引用时暴露归一化函数；Electron 直接运行时无副作用
 if (require.main !== module) {
-  module.exports = { normalizeConfig, normalizeMqttConfig, normalizeRelay, normalizeFanThreshold, normalizeIdentity };
+  module.exports = { normalizeConfig, normalizeMqttConfig, normalizeRelay, normalizeFanThreshold, normalizeIdentity, mergeIdentityConfig };
 }
