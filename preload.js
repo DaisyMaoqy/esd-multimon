@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('esdApi', {
   getMqttConfig: () => ipcRenderer.invoke('mqtt-get-config'),
   setMqttConfig: cfg => ipcRenderer.send('mqtt-set-config', cfg),
   testMqtt: cfg => ipcRenderer.invoke('mqtt-test', cfg),
+  getFanState: relayId => ipcRenderer.invoke('fan-get-state', relayId),
+  getAllFanStates: () => ipcRenderer.invoke('fan-get-all-states'),
+  setFanMode: (relayId, mode) => ipcRenderer.send('fan-set-mode', { relayId, mode }),
+  testFan: (relayId, action) => ipcRenderer.invoke('fan-test', { relayId, action }),
   openExternal: x => ipcRenderer.send('open-external', x),
   toggleFloat: () => ipcRenderer.send('toggle-float'),
 
@@ -27,5 +31,8 @@ contextBridge.exposeInMainWorld('esdApi', {
   onCsvDone: cb => ipcRenderer.on('csv-done', (e, d) => cb(d)),
   onTestResult: cb => ipcRenderer.on('test-connect-result', (e, r) => cb(r)),
   onMqttConfig: cb => ipcRenderer.on('mqtt-config', (e, c) => cb(c)),
-  onMqttStatus: cb => ipcRenderer.on('mqtt-status', (e, s) => cb(s))
+  onMqttStatus: cb => ipcRenderer.on('mqtt-status', (e, s) => cb(s)),
+  onFanState: cb => ipcRenderer.on('fan-state', (e, p) => cb(p)),
+  onFanCommand: cb => ipcRenderer.on('fan-command', (e, p) => cb(p)),
+  onFanEvent: cb => ipcRenderer.on('fan-event', (e, p) => cb(p))
 });

@@ -67,11 +67,40 @@ function gradeByVoltage(valueKV, levels) {
   };
 }
 
+/** 风机联动状态机默认参数（确认期/超时/重试/故障自愈），单点版同口径。 */
+const DEFAULT_CONFIG = Object.freeze({
+  startV: THRESHOLDS.fanStart,
+  stopV: THRESHOLDS.fanStop,
+  tOnMs: 100,
+  tOffMs: 300,
+  tMaxRunMs: 60000,
+  tDataTimeoutMs: 5000,
+  cmdRetry: 3,
+  faultRecoverMs: 8000
+});
+
+/** 是否满足启动条件：absVolt > cfg.startV。 */
+function shouldStart(absVolt, cfg) {
+  const startV = cfg && Number.isFinite(cfg.startV) ? cfg.startV : DEFAULT_CONFIG.startV;
+  const v = Number(absVolt);
+  return Number.isFinite(v) && v > startV;
+}
+
+/** 是否满足停止条件：absVolt < cfg.stopV。 */
+function shouldStop(absVolt, cfg) {
+  const stopV = cfg && Number.isFinite(cfg.stopV) ? cfg.stopV : DEFAULT_CONFIG.stopV;
+  const v = Number(absVolt);
+  return Number.isFinite(v) && v < stopV;
+}
+
 module.exports = {
   gradeByVoltage,
   normalizeLevels,
   deriveFanStopV,
+  shouldStart,
+  shouldStop,
   THRESHOLDS,
+  DEFAULT_CONFIG,
   LEVEL_NAMES,
   LEVEL_COLORS,
   ALARM_V_MAX

@@ -17,6 +17,7 @@ const { ModbusTcpLink, MockLink } = require('./src/modbus-link');
 const { gradeByVoltage, normalizeLevels, deriveFanStopV, ALARM_V_MAX, THRESHOLDS, LEVEL_NAMES, LEVEL_COLORS } = require('./src/esd-rules');
 const { createMqttService, testMqttConnection } = require('./src/mqtt-service');
 const { buildSensorData, buildSensorStat } = require('./src/mqtt-payload');
+const { FanManager } = require('./src/fan-manager');
 
 let win = null;
 let floatWin = null;
@@ -38,6 +39,9 @@ let mqttService = null;
 let mqttPublishTimer = null;
 let mqttLastPublishAt = 0;
 const mqttPending = new Map();    // deviceId -> {frame, meta, at} 最新待发帧
+
+// ---------- 继电器（风机）池 ----------
+let fanManager = null;
 
 // ---------- 数据根目录 ----------
 function dataRoot() {
@@ -446,6 +450,19 @@ function saveMqttConfig(input) {
   void restartMqtt();
 }
 
+// ---------- 继电器（风机）池 ----------
+function ensureFanManager() {
+  if (fanManager) return fanManager;
+  fanManager = new FanManager({
+    logDir: path.join(dataRoot(), 'ESD-FanLog'),
+    onState: (relayId, state, hw) => sendToRenderer('fan-state', { relayId, state, hw }),
+    onCommand: (relayId, entry) => sendToRenderer('fan-command', { relayId, entry }),
+    onEvent: (relayId, event, state) => sendToRenderer('fan-event', { relayId, event, state }),
+    onNotice: (relayId, msg, level) => { if (level === 'error') sendToRenderer('app-error', msg); }
+  });
+  return fanManager;
+}
+
 // ---------- CSV ----------
 function openCsv() {
   try { fs.mkdirSync(csvBaseDir(), { recursive: true }); }
@@ -500,6 +517,8 @@ function handleData(d) {
   // MQTT：离线刚恢复先上报 Connect，再随帧上报有效数据
   if (prev && prev.online === false) publishMqttStat(3, meta, '数据源已连接');
   scheduleMqttFrame(d, snap);
+  // 风机联动：汇入所属继电器参与聚合判据（未绑定则跳过）
+  if (snap.relayId) ensureFanManager().onFrame(snap.relayId, d.deviceId, d, g.level, g.absVolt);
   dirty = true;
 }
 function handleOffline(d) {
@@ -507,6 +526,7 @@ function handleOffline(d) {
   const meta = deviceMeta.get(d.deviceId) || {};
   devices.set(d.deviceId, Object.assign({}, meta, prev, d, { online: false, grade: prev.grade || 0 }));
   if (prev.online !== false) publishMqttStat(4, meta, d.reason || '数据源断开');
+  if (meta.relayId) ensureFanManager().onOffline(meta.relayId, d.deviceId);
   dirty = true;
 }
 function handleStatus(s) {
@@ -577,6 +597,7 @@ function startAll(cfg) {
   }
   if (renderTimer) clearInterval(renderTimer);
   renderTimer = setInterval(flushRender, 300);
+  ensureFanManager().startSession(config.relays, config.globalLevels, config.mqtt && config.mqtt.ioPollIntervalMs);
   flushRender();
 }
 function stopAll() {
@@ -584,6 +605,7 @@ function stopAll() {
   for (const [, link] of links) { try { link.stop(); } catch (e) {} }
   links.clear();
   if (renderTimer) { clearInterval(renderTimer); renderTimer = null; }
+  if (fanManager) fanManager.stopSessionSafely();
 }
 
 // ---------- 缩放自适应（折中方案）----------
@@ -769,6 +791,7 @@ ipcMain.on('set-config', (e, cfg) => {
   saveConfig();
   sendToRenderer('config', config);
   void restartMqtt();                    // MQTT 配置按新值热重启客户端
+  ensureFanManager().rebuild(config.relays, config.globalLevels);  // 继电器池按新配置重建
   if (wasCollecting) startAll(config);   // 采集中改配置 -> 平滑重启链路
 });
 ipcMain.on('collect-start', (e, opt) => {
@@ -792,6 +815,18 @@ ipcMain.on('mqtt-set-config', (e, cfg) => {
 ipcMain.handle('mqtt-test', async (e, cfg) => {
   const normalized = normalizeMqttConfig(cfg);
   return testMqttConnection(normalized, { hostname: os.hostname() });
+});
+
+// ---------- 继电器（风机）状态 / 模式 / 点动 ----------
+ipcMain.handle('fan-get-state', (e, relayId) => ensureFanManager().getState(relayId));
+ipcMain.handle('fan-get-all-states', () => ensureFanManager().getAllStates());
+ipcMain.on('fan-set-mode', (e, payload) => {
+  const { relayId, mode } = payload || {};
+  ensureFanManager().setMode(relayId, mode);
+});
+ipcMain.handle('fan-test', (e, payload) => {
+  const { relayId, action } = payload || {};
+  return ensureFanManager().test(relayId, action);
 });
 
 ipcMain.on('set-beep', (e, on) => {
@@ -913,6 +948,7 @@ app.on('before-quit', () => {
   if (tray) { tray.destroy(); tray = null; }
   stopAll(); closeCsv();
   stopMqttForExit();
+  if (fanManager) fanManager.shutdownAll();
 });
 
 // 测试导出：被 require 引用时暴露归一化函数；Electron 直接运行时无副作用
